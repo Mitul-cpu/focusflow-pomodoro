@@ -76,6 +76,15 @@ export function SessionDetailModal({
           </View>
 
           <View style={styles.body}>
+            {session.title ? (
+              <View style={styles.row}>
+                <Text style={[styles.label, { color: colors.textSecondary }]}>Title</Text>
+                <Text style={[styles.value, { color: colors.textPrimary }]} numberOfLines={1}>
+                  {session.title}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.row}>
               <Text style={[styles.label, { color: colors.textSecondary }]}>Type</Text>
               <Text style={[styles.value, { color: colors.textPrimary }]}>{typeLabel}</Text>

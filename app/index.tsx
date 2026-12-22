@@ -1,32 +1,33 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Animated,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { BlurView } from 'expo-blur';
 import { useRouter } from 'expo-router';
+import { ChevronRight } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AmbientBackground } from '@/components/AmbientBackground';
 import { GlassMenuModal } from '@/components/GlassMenuModal';
 import { GlassTimerOrb } from '@/components/GlassTimerOrb';
 import { SubjectPickerModal } from '@/components/SubjectPickerModal';
 import { useApp } from '@/context/AppContext';
+import { useTheme } from '@/theme/ThemeContext';
 
 export default function FocusHomeScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const {
     timer,
     remainingSeconds,
     selectedSubject,
-    goalJustReached,
     selectSubject,
+    setSessionTitle,
     startTimer,
     pauseTimer,
     resumeTimer,
@@ -45,7 +46,7 @@ export default function FocusHomeScreen() {
   const handleAdjustingChange = (adjusting: boolean) => {
     setIsAdjusting(adjusting);
     Animated.timing(surroundOpacity, {
-      toValue: adjusting ? 0.18 : 1,
+      toValue: adjusting ? 0.2 : 1,
       duration: 180,
       useNativeDriver: true,
     }).start();
@@ -66,7 +67,7 @@ export default function FocusHomeScreen() {
     return 1 - remainingSeconds / timer.totalDurationSeconds;
   }, [remainingSeconds, timer.totalDurationSeconds]);
 
-  const orbSize = Math.min(296, Math.max(236, Math.min(width - 64, height * 0.37)));
+  const ringSize = Math.min(272, Math.max(224, Math.min(width - 72, height * 0.35)));
 
   const isIdle = timer.status === 'idle';
   const isRunning = timer.status === 'running';
@@ -80,6 +81,13 @@ export default function FocusHomeScreen() {
     ? 'Pause'
     : 'Resume';
 
+  const hintText =
+    isBreak && isIdle
+      ? timer.sessionType === 'long_break'
+        ? 'Long break ready'
+        : 'Short break ready'
+      : 'Hold and drag to set time';
+
   const handlePrimaryPress = () => {
     if (isIdle) {
       void startTimer();
@@ -91,130 +99,154 @@ export default function FocusHomeScreen() {
   };
 
   return (
-    <AmbientBackground>
-      <View
-        style={[
-          styles.screen,
-          {
-            paddingTop: insets.top + 12,
-            paddingBottom: Math.max(28, insets.bottom + 20),
-          },
-        ]}
-      >
-        {/* Top Peripheral Header Bar (Left empty, Right 2-line hamburger) */}
-        <Animated.View style={[styles.topHeader, { opacity: surroundOpacity }]}>
-          <View />
-          <Pressable
-            onPress={() => setMenuOpen(true)}
-            accessibilityLabel="Open menu"
-            style={({ pressed }) => [
-              styles.hamburgerBtn,
-              { opacity: pressed ? 0.75 : 1 },
-            ]}
-          >
-            {Platform.OS !== 'web' ? (
-              <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFill} />
-            ) : null}
-            <View style={styles.hamburgerLines}>
-              <View style={styles.hamburgerLineTop} />
-              <View style={styles.hamburgerLineBottom} />
-            </View>
-            {goalJustReached || !isIdle ? <View style={styles.notifDot} /> : null}
-          </Pressable>
-        </Animated.View>
-
-        {/* Upper-Left Context Row (Tag Pill) */}
-        <Animated.View style={[styles.contextRow, { opacity: surroundOpacity }]}>
-          <Pressable
-            onPress={() => setSubjectModalOpen(true)}
-            style={({ pressed }) => [
-              styles.tagPill,
-              { opacity: pressed ? 0.78 : 1 },
-            ]}
-          >
-            {Platform.OS !== 'web' ? (
-              <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFill} />
-            ) : null}
+    <View
+      style={[
+        styles.screen,
+        {
+          backgroundColor: colors.background,
+          paddingTop: insets.top + 12,
+          paddingBottom: Math.max(28, insets.bottom + 20),
+        },
+      ]}
+    >
+      {/* Top Header (empty left, 2-line hamburger right, no red dot) */}
+      <Animated.View style={[styles.topHeader, { opacity: surroundOpacity }]}>
+        <View />
+        <Pressable
+          onPress={() => setMenuOpen(true)}
+          accessibilityLabel="Open menu"
+          style={({ pressed }) => [
+            styles.hamburgerBtn,
+            { opacity: pressed ? 0.65 : 1 },
+          ]}
+        >
+          <View style={styles.hamburgerLines}>
             <View
-              style={[
-                styles.mintDot,
-                { backgroundColor: selectedSubject?.color ?? '#4EE1B5' },
-              ]}
+              style={[styles.hamburgerLineTop, { backgroundColor: colors.textPrimary }]}
             />
-            <Text style={styles.tagMutedLabel}>Choose a Tag &gt;</Text>
-            <Text style={styles.tagActiveText} numberOfLines={1}>
-              {selectedSubject ? selectedSubject.name : 'GS1'}
-            </Text>
-          </Pressable>
-        </Animated.View>
+            <View
+              style={[styles.hamburgerLineBottom, { backgroundColor: colors.textPrimary }]}
+            />
+          </View>
+        </Pressable>
+      </Animated.View>
 
-        {/* Center Hero Focal Point (Frosted Glass Orb + Press-and-Hold Scroller) */}
-        <View style={styles.heroCenter}>
-          <GlassTimerOrb
-            size={orbSize}
-            progress={progress}
-            remainingSeconds={remainingSeconds}
-            canAdjust={isIdle}
-            isAdjusting={isAdjusting}
-            onAdjustingChange={handleAdjustingChange}
-            onCommitMinutes={handleCommitMinutes}
-            ringColor={isBreak ? '#4CB0C4' : '#4EE1B5'}
-          />
-        </View>
-
-        {/* Bottom-Anchored Primary Action (Single-CTA at rest) */}
-        <Animated.View style={[styles.bottomArea, { opacity: surroundOpacity }]}>
-          <Pressable
-            onPress={handlePrimaryPress}
-            style={({ pressed }) => [
-              styles.primaryCta,
+      {/* Tag Selector & Optional Session Title (no excessive circle border pills) */}
+      <Animated.View style={[styles.contextBlock, { opacity: surroundOpacity }]}>
+        <Pressable
+          onPress={() => setSubjectModalOpen(true)}
+          style={({ pressed }) => [
+            styles.tagTrigger,
+            { opacity: pressed ? 0.65 : 1 },
+          ]}
+        >
+          <Text
+            style={[
+              styles.tagText,
               {
-                transform: [{ scale: pressed ? 0.98 : 1 }],
-                opacity: pressed ? 0.92 : 1,
+                color: selectedSubject ? colors.textPrimary : colors.textSecondary,
+                fontFamily: selectedSubject ? 'Inter_600SemiBold' : 'Inter_500Medium',
               },
             ]}
+            numberOfLines={1}
           >
-            <View style={styles.ctaSpecular} pointerEvents="none" />
-            <Text style={styles.primaryCtaText}>{primaryLabel}</Text>
-          </Pressable>
+            {selectedSubject ? selectedSubject.name : 'Select a tag'}
+          </Text>
+          {!selectedSubject ? (
+            <ChevronRight size={15} color={colors.textSecondary} />
+          ) : null}
+        </Pressable>
 
-          {!isIdle ? (
-            <View style={styles.activeSecondaryRow}>
-              <Pressable
-                onPress={stopTimer}
-                style={({ pressed }) => [
-                  styles.subtleGlassBtn,
-                  { opacity: pressed ? 0.7 : 1 },
-                ]}
-              >
-                <Text style={styles.subtleGlassBtnText}>Stop</Text>
-              </Pressable>
+        <TextInput
+          value={timer.title ?? ''}
+          onChangeText={setSessionTitle}
+          placeholder="Session title (optional)"
+          placeholderTextColor={colors.textMuted}
+          maxLength={60}
+          style={[
+            styles.titleInput,
+            {
+              color: colors.textPrimary,
+              borderBottomColor: colors.border,
+            },
+          ]}
+        />
+      </Animated.View>
 
-              <Pressable
-                onPress={resetTimer}
-                style={({ pressed }) => [
-                  styles.subtleGlassBtn,
-                  { opacity: pressed ? 0.7 : 1 },
-                ]}
-              >
-                <Text style={styles.subtleGlassBtnText}>Reset</Text>
-              </Pressable>
+      {/* Center Single Ring Timer */}
+      <View style={styles.heroCenter}>
+        <GlassTimerOrb
+          size={ringSize}
+          progress={progress}
+          remainingSeconds={remainingSeconds}
+          canAdjust={isIdle && !isBreak}
+          isIdle={isIdle}
+          isAdjusting={isAdjusting}
+          hintText={hintText}
+          onAdjustingChange={handleAdjustingChange}
+          onCommitMinutes={handleCommitMinutes}
+        />
+      </View>
 
-              {isBreak ? (
+      {/* Bottom Primary CTA (160x44px) */}
+      <Animated.View style={[styles.bottomArea, { opacity: surroundOpacity }]}>
+        <Pressable
+          onPress={handlePrimaryPress}
+          style={({ pressed }) => [
+            styles.primaryCta,
+            {
+              backgroundColor: colors.accent,
+              opacity: pressed ? 0.88 : 1,
+            },
+          ]}
+        >
+          <Text style={styles.primaryCtaText}>{primaryLabel}</Text>
+        </Pressable>
+
+        {!isIdle || isBreak ? (
+          <View style={styles.activeSecondaryRow}>
+            {!isIdle ? (
+              <>
                 <Pressable
-                  onPress={skipBreak}
+                  onPress={stopTimer}
                   style={({ pressed }) => [
-                    styles.subtleGlassBtn,
-                    { opacity: pressed ? 0.7 : 1 },
+                    styles.subtleAction,
+                    { opacity: pressed ? 0.6 : 1 },
                   ]}
                 >
-                  <Text style={styles.subtleGlassBtnText}>Skip Break</Text>
+                  <Text style={[styles.subtleActionText, { color: colors.textSecondary }]}>
+                    Stop
+                  </Text>
                 </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-        </Animated.View>
-      </View>
+                <Pressable
+                  onPress={resetTimer}
+                  style={({ pressed }) => [
+                    styles.subtleAction,
+                    { opacity: pressed ? 0.6 : 1 },
+                  ]}
+                >
+                  <Text style={[styles.subtleActionText, { color: colors.textSecondary }]}>
+                    Reset
+                  </Text>
+                </Pressable>
+              </>
+            ) : null}
+            {isBreak ? (
+              <Pressable
+                onPress={skipBreak}
+                style={({ pressed }) => [
+                  styles.subtleAction,
+                  { opacity: pressed ? 0.6 : 1 },
+                ]}
+              >
+                <Text style={[styles.subtleActionText, { color: colors.textSecondary }]}>
+                  Skip break
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+      </Animated.View>
 
       <SubjectPickerModal
         visible={subjectModalOpen}
@@ -228,7 +260,7 @@ export default function FocusHomeScreen() {
         onClose={() => setMenuOpen(false)}
         onNavigate={(route) => router.push(route)}
       />
-    </AmbientBackground>
+    </View>
   );
 }
 
@@ -244,76 +276,49 @@ const styles = StyleSheet.create({
     height: 44,
   },
   hamburgerBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
-    overflow: 'hidden',
-    alignItems: 'center',
+    width: 44,
+    height: 44,
+    alignItems: 'flex-end',
     justifyContent: 'center',
+    paddingRight: 4,
   },
   hamburgerLines: {
-    width: 16,
-    gap: 5,
+    width: 20,
+    gap: 6,
     alignItems: 'flex-end',
   },
   hamburgerLineTop: {
-    width: 16,
+    width: 20,
     height: 1.5,
     borderRadius: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
   },
   hamburgerLineBottom: {
-    width: 12,
+    width: 14,
     height: 1.5,
     borderRadius: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
   },
-  notifDot: {
-    position: 'absolute',
-    top: 9,
-    right: 9,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#FF5C5C',
-  },
-  contextRow: {
-    marginTop: 10,
+  contextBlock: {
+    marginTop: 8,
     alignItems: 'flex-start',
+    gap: 4,
   },
-  tagPill: {
+  tagTrigger: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 9999,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
-    overflow: 'hidden',
-    maxWidth: '88%',
+    gap: 4,
+    paddingRight: 8,
   },
-  mintDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    shadowColor: '#4EE1B5',
-    shadowOpacity: 0.9,
-    shadowRadius: 6,
+  tagText: {
+    fontSize: 15,
   },
-  tagMutedLabel: {
-    color: 'rgba(255, 255, 255, 0.56)',
-    fontSize: 13,
+  titleInput: {
+    width: '100%',
+    minHeight: 44,
+    fontSize: 14,
     fontFamily: 'Inter_400Regular',
-  },
-  tagActiveText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontFamily: 'Inter_600SemiBold',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 8,
   },
   heroCenter: {
     flex: 1,
@@ -322,51 +327,33 @@ const styles = StyleSheet.create({
   },
   bottomArea: {
     alignItems: 'center',
-    paddingBottom: 8,
+    minHeight: 96,
+    justifyContent: 'flex-start',
   },
   primaryCta: {
-    width: '100%',
-    maxWidth: 320,
-    height: 56,
-    borderRadius: 9999,
-    backgroundColor: 'rgba(244, 250, 249, 0.94)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.6)',
+    width: 160,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  ctaSpecular: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderTopWidth: 1.5,
-    borderTopColor: 'rgba(255, 255, 255, 0.9)',
-    borderRadius: 9999,
   },
   primaryCtaText: {
-    color: '#0F2E2B',
-    fontSize: 16,
+    color: '#0F2A27',
+    fontSize: 15,
     fontFamily: 'Inter_600SemiBold',
-    letterSpacing: -0.2,
   },
   activeSecondaryRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: 14,
+    gap: 16,
+    marginTop: 8,
   },
-  subtleGlassBtn: {
-    paddingHorizontal: 18,
-    paddingVertical: 9,
-    borderRadius: 9999,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
+  subtleAction: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  subtleGlassBtnText: {
-    color: 'rgba(255, 255, 255, 0.85)',
+  subtleActionText: {
     fontSize: 13,
     fontFamily: 'Inter_500Medium',
   },

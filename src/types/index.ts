@@ -20,6 +20,7 @@ export interface StudySession {
   subjectId: string | null;
   subjectNameSnapshot: string | null;
   subjectColorSnapshot: string | null;
+  title?: string | null;
   startTime: number;
   endTime: number;
   durationSeconds: number;
@@ -54,6 +55,7 @@ export interface ActiveTimerState {
   sessionId: string;
   sessionType: SessionType;
   subjectId: string | null;
+  title?: string | null;
   status: 'idle' | 'running' | 'paused';
   totalDurationSeconds: number;
   startedAtMs: number | null;

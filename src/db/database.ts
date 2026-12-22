@@ -67,6 +67,7 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       subject_id TEXT,
       subject_name_snapshot TEXT,
       subject_color_snapshot TEXT,
+      title TEXT,
       start_time INTEGER NOT NULL,
       end_time INTEGER NOT NULL,
       duration_seconds INTEGER NOT NULL,
@@ -90,6 +91,12 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       target_seconds INTEGER NOT NULL
     );
   `);
+
+  try {
+    await db.execAsync('ALTER TABLE Sessions ADD COLUMN title TEXT;');
+  } catch {
+    // Column already exists
+  }
 
   const seededRow = await db.getFirstAsync<{ value: string }>(
     'SELECT value FROM Settings WHERE key = ?',
@@ -173,13 +180,14 @@ export async function getAllSessions(): Promise<StudySession[]> {
     subject_id: string | null;
     subject_name_snapshot: string | null;
     subject_color_snapshot: string | null;
+    title: string | null;
     start_time: number;
     end_time: number;
     duration_seconds: number;
     session_type: StudySession['sessionType'];
     status: StudySession['status'];
   }>(
-    `SELECT id, subject_id, subject_name_snapshot, subject_color_snapshot,
+    `SELECT id, subject_id, subject_name_snapshot, subject_color_snapshot, title,
             start_time, end_time, duration_seconds, session_type, status
      FROM Sessions
      ORDER BY start_time DESC`
@@ -189,6 +197,7 @@ export async function getAllSessions(): Promise<StudySession[]> {
     subjectId: r.subject_id,
     subjectNameSnapshot: r.subject_name_snapshot,
     subjectColorSnapshot: r.subject_color_snapshot,
+    title: r.title ?? null,
     startTime: r.start_time,
     endTime: r.end_time,
     durationSeconds: r.duration_seconds,
@@ -208,14 +217,15 @@ export async function insertSessionIfNotExists(session: StudySession): Promise<b
   }
   await db.runAsync(
     `INSERT INTO Sessions (
-      id, subject_id, subject_name_snapshot, subject_color_snapshot,
+      id, subject_id, subject_name_snapshot, subject_color_snapshot, title,
       start_time, end_time, duration_seconds, session_type, status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       session.id,
       session.subjectId,
       session.subjectNameSnapshot,
       session.subjectColorSnapshot,
+      session.title ?? null,
       session.startTime,
       session.endTime,
       session.durationSeconds,

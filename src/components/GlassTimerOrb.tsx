@@ -7,9 +7,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
-import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
+import Svg, { Circle } from 'react-native-svg';
 import {
   HorizontalTickRuler,
   MAX_MINUTES,
@@ -17,6 +16,7 @@ import {
   STEP_MINUTES,
   TICK_SPACING,
 } from '@/components/HorizontalTickRuler';
+import { useTheme } from '@/theme/ThemeContext';
 import { formatTimerClock } from '@/utils/date';
 
 interface GlassTimerOrbProps {
@@ -24,10 +24,11 @@ interface GlassTimerOrbProps {
   progress: number; // 0 to 1
   remainingSeconds: number;
   canAdjust: boolean;
+  isIdle: boolean;
   isAdjusting: boolean;
+  hintText?: string;
   onAdjustingChange: (adjusting: boolean) => void;
   onCommitMinutes: (minutes: number) => void;
-  ringColor?: string;
 }
 
 export function GlassTimerOrb({
@@ -35,12 +36,14 @@ export function GlassTimerOrb({
   progress,
   remainingSeconds,
   canAdjust,
+  isIdle,
   isAdjusting,
+  hintText = 'Hold and drag to set time',
   onAdjustingChange,
   onCommitMinutes,
-  ringColor = '#4EE1B5',
 }: GlassTimerOrbProps) {
-  const strokeWidth = 3.5;
+  const { colors } = useTheme();
+  const strokeWidth = 3;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const clampedProgress = Math.max(0, Math.min(1, progress));
@@ -49,7 +52,10 @@ export function GlassTimerOrb({
 
   const baseMinutes = Math.max(
     MIN_MINUTES,
-    Math.min(MAX_MINUTES, Math.round(remainingSeconds / 60 / STEP_MINUTES) * STEP_MINUTES || 25)
+    Math.min(
+      MAX_MINUTES,
+      Math.round(remainingSeconds / 60 / STEP_MINUTES) * STEP_MINUTES || 25
+    )
   );
 
   const [previewMinutes, setPreviewMinutes] = useState(baseMinutes);
@@ -86,14 +92,14 @@ export function GlassTimerOrb({
 
     Animated.parallel([
       Animated.spring(scaleAnim, {
-        toValue: 0.96,
+        toValue: 0.97,
         useNativeDriver: true,
         tension: 180,
         friction: 16,
       }),
       Animated.timing(rulerOpacity, {
         toValue: 1,
-        duration: 180,
+        duration: 160,
         useNativeDriver: true,
       }),
     ]).start();
@@ -121,7 +127,7 @@ export function GlassTimerOrb({
       }),
       Animated.timing(rulerOpacity, {
         toValue: 0,
-        duration: 160,
+        duration: 140,
         useNativeDriver: true,
       }),
     ]).start();
@@ -150,12 +156,10 @@ export function GlassTimerOrb({
         }
         if (!adjustingRef.current) return;
 
-        // Dragging right decreases or increases? Natural iOS ruler: dragging left increases time, dragging right decreases time
         const stepDeltaFloat = -gesture.dx / TICK_SPACING;
         const rawMinutes = startMinutesRef.current + stepDeltaFloat * STEP_MINUTES;
         const clamped = Math.max(MIN_MINUTES, Math.min(MAX_MINUTES, rawMinutes));
-        const snapped =
-          Math.round(clamped / STEP_MINUTES) * STEP_MINUTES;
+        const snapped = Math.round(clamped / STEP_MINUTES) * STEP_MINUTES;
 
         if (snapped !== lastSnappedRef.current) {
           lastSnappedRef.current = snapped;
@@ -177,7 +181,6 @@ export function GlassTimerOrb({
   ).current;
 
   const displayedSeconds = isAdjusting ? previewMinutes * 60 : remainingSeconds;
-  const innerSize = size - 16;
 
   return (
     <Animated.View
@@ -189,23 +192,18 @@ export function GlassTimerOrb({
           height: size,
           transform: [{ scale: scaleAnim }],
         },
-        Platform.OS === 'web' ? ({ touchAction: 'none', userSelect: 'none' } as never) : null,
+        Platform.OS === 'web'
+          ? ({ touchAction: 'none', userSelect: 'none' } as never)
+          : null,
       ]}
     >
-      {/* Outer Radial Progress Track */}
+      {/* Single Thin Progress Ring (no inner bordered circle) */}
       <Svg width={size} height={size} style={styles.svgRing}>
-        <Defs>
-          <LinearGradient id="orbHighlight" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor="rgba(255,255,255,0.28)" />
-            <Stop offset="0.5" stopColor="rgba(255,255,255,0.08)" />
-            <Stop offset="1" stopColor="rgba(255,255,255,0.16)" />
-          </LinearGradient>
-        </Defs>
         <Circle
           cx={center}
           cy={center}
           r={radius}
-          stroke="rgba(255, 255, 255, 0.09)"
+          stroke={colors.border}
           strokeWidth={strokeWidth}
           fill="none"
         />
@@ -214,7 +212,7 @@ export function GlassTimerOrb({
             cx={center}
             cy={center}
             r={radius}
-            stroke={ringColor}
+            stroke={colors.accent}
             strokeWidth={strokeWidth}
             fill="none"
             strokeDasharray={`${circumference} ${circumference}`}
@@ -226,62 +224,42 @@ export function GlassTimerOrb({
         ) : null}
       </Svg>
 
-      {/* Inner Frosted Glass Orb */}
-      <View
+      {/* Dead-Centered Digits */}
+      <Text
         style={[
-          styles.glassOrb,
+          styles.clockText,
           {
-            width: innerSize,
-            height: innerSize,
-            borderRadius: innerSize / 2,
+            color: colors.textPrimary,
+            fontSize: size < 245 ? 50 : 56,
           },
         ]}
       >
-        {Platform.OS !== 'web' ? (
-          <BlurView
-            intensity={28}
-            tint="dark"
-            style={StyleSheet.absoluteFill}
-          />
-        ) : null}
-        <View style={styles.glassOverlay} />
+        {formatTimerClock(displayedSeconds)}
+      </Text>
 
-        {/* Specular Top-Left Highlight Border */}
-        <View
+      {/* Idle Hint (zero layout impact) */}
+      {isIdle && !isAdjusting ? (
+        <Text
           pointerEvents="none"
-          style={[
-            styles.specularRing,
-            { borderRadius: innerSize / 2 },
-          ]}
-        />
+          style={[styles.idleHint, { color: colors.textSecondary }]}
+        >
+          {hintText}
+        </Text>
+      ) : null}
 
-        {/* Timer Display */}
-        <View style={styles.centerContent}>
-          <Text
-            style={[
-              styles.clockText,
-              { fontSize: size < 245 ? 50 : 58 },
-            ]}
-          >
-            {formatTimerClock(displayedSeconds)}
-          </Text>
-
-          {isAdjusting ? (
-            <Animated.View
-              style={[
-                styles.rulerWrapper,
-                { opacity: rulerOpacity },
-              ]}
-            >
-              <HorizontalTickRuler
-                currentMinutes={previewMinutes}
-                dragOffsetPx={subOffsetPx}
-                width={Math.min(220, innerSize - 28)}
-              />
-            </Animated.View>
-          ) : null}
-        </View>
-      </View>
+      {/* Hidden Ruler (zero layout space) */}
+      {isAdjusting ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.rulerWrapper, { opacity: rulerOpacity }]}
+        >
+          <HorizontalTickRuler
+            currentMinutes={previewMinutes}
+            dragOffsetPx={subOffsetPx}
+            width={Math.min(204, size - 56)}
+          />
+        </Animated.View>
+      ) : null}
     </Animated.View>
   );
 }
@@ -294,42 +272,19 @@ const styles = StyleSheet.create({
   svgRing: {
     position: 'absolute',
   },
-  glassOrb: {
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-  },
-  glassOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-  },
-  specularRing: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    borderTopColor: 'rgba(255, 255, 255, 0.30)',
-    borderLeftColor: 'rgba(255, 255, 255, 0.24)',
-  },
-  centerContent: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   clockText: {
-    color: '#FFFFFF',
     fontFamily: 'Inter_600SemiBold',
     fontVariant: ['tabular-nums'],
     letterSpacing: -1.5,
   },
+  idleHint: {
+    position: 'absolute',
+    top: '65%',
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
+  },
   rulerWrapper: {
-    marginTop: 14,
+    position: 'absolute',
+    top: '65%',
   },
 });

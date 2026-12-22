@@ -1,11 +1,11 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { useTheme } from '@/theme/ThemeContext';
 
 export const MIN_MINUTES = 5;
 export const MAX_MINUTES = 120;
 export const STEP_MINUTES = 5;
-export const TICK_SPACING = 22; // px between each 5-minute major tick
+export const TICK_SPACING = 20;
 
 interface HorizontalTickRulerProps {
   currentMinutes: number;
@@ -16,8 +16,9 @@ interface HorizontalTickRulerProps {
 export function HorizontalTickRuler({
   currentMinutes,
   dragOffsetPx = 0,
-  width = 232,
+  width = 204,
 }: HorizontalTickRulerProps) {
+  const { colors } = useTheme();
   const steps: number[] = [];
   for (let m = MIN_MINUTES; m <= MAX_MINUTES; m += STEP_MINUTES) {
     steps.push(m);
@@ -28,7 +29,12 @@ export function HorizontalTickRuler({
   const translateX = centerX - activeIndex * TICK_SPACING + dragOffsetPx;
 
   return (
-    <View style={[styles.container, { width }]}>
+    <View
+      style={[
+        styles.container,
+        { width, backgroundColor: colors.elevatedCard },
+      ]}
+    >
       <View style={styles.ticksViewport}>
         <View
           style={[
@@ -42,21 +48,18 @@ export function HorizontalTickRuler({
             return (
               <View
                 key={m}
-                style={[
-                  styles.tickSlot,
-                  { left: idx * TICK_SPACING - 1 },
-                ]}
+                style={[styles.tickSlot, { left: idx * TICK_SPACING - 1 }]}
               >
                 <View
                   style={[
                     styles.tickLine,
                     {
-                      height: isMajor ? 18 : 11,
+                      height: isMajor ? 16 : 10,
                       backgroundColor: isSelected
-                        ? '#FFFFFF'
+                        ? colors.textPrimary
                         : isMajor
-                        ? 'rgba(255,255,255,0.55)'
-                        : 'rgba(255,255,255,0.28)',
+                        ? colors.textSecondary
+                        : colors.textMuted,
                     },
                   ]}
                 />
@@ -64,42 +67,20 @@ export function HorizontalTickRuler({
             );
           })}
         </View>
-
-        {/* Left & Right Soft Edge Fade Masks */}
-        <Svg
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-          width={width}
-          height={44}
-        >
-          <Defs>
-            <LinearGradient id="leftFade" x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor="#0E2826" stopOpacity="0.92" />
-              <Stop offset="1" stopColor="#0E2826" stopOpacity="0" />
-            </LinearGradient>
-            <LinearGradient id="rightFade" x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor="#0E2826" stopOpacity="0" />
-              <Stop offset="1" stopColor="#0E2826" stopOpacity="0.92" />
-            </LinearGradient>
-          </Defs>
-          <Rect x="0" y="0" width="44" height="44" fill="url(#leftFade)" />
-          <Rect x={width - 44} y="0" width="44" height="44" fill="url(#rightFade)" />
-        </Svg>
       </View>
 
-      {/* Crisp Center Indicator Line */}
-      <View style={styles.centerIndicator} pointerEvents="none" />
+      <View
+        style={[styles.centerIndicator, { backgroundColor: colors.accent }]}
+        pointerEvents="none"
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    height: 44,
-    borderRadius: 9999,
-    backgroundColor: 'rgba(255, 255, 255, 0.09)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
+    height: 40,
+    borderRadius: 20,
     overflow: 'hidden',
     justifyContent: 'center',
     alignItems: 'center',
@@ -129,9 +110,8 @@ const styles = StyleSheet.create({
   },
   centerIndicator: {
     position: 'absolute',
-    width: 2.5,
-    height: 26,
-    borderRadius: 2,
-    backgroundColor: '#4EE1B5',
+    width: 2,
+    height: 24,
+    borderRadius: 1,
   },
 });

@@ -27,7 +27,6 @@ function RootNavigator() {
       <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="analytics" options={{ animation: 'slide_from_right' }} />
-        <Stack.Screen name="history" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
       </Stack>
     </View>

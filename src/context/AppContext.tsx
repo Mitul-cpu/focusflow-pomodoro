@@ -59,6 +59,7 @@ interface AppContextValue {
   // Timer controls
   setSessionMode: (mode: SessionType) => void;
   selectSubject: (subjectId: string | null) => void;
+  setSessionTitle: (title: string) => void;
   startTimer: () => Promise<void>;
   pauseTimer: () => Promise<void>;
   resumeTimer: () => Promise<void>;
@@ -168,6 +169,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         subjectId: subject?.id ?? completedTimer.subjectId,
         subjectNameSnapshot: subject?.name ?? null,
         subjectColorSnapshot: subject?.color ?? null,
+        title: completedTimer.title?.trim() || null,
         startTime,
         endTime,
         durationSeconds: completedTimer.totalDurationSeconds,
@@ -283,12 +285,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         if (!mounted) return;
 
-        // Ensure defaultSubjectId is valid
+        // Ensure defaultSubjectId is valid (null if none selected)
         const fallbackSubjectId =
           loadedSettings.defaultSubjectId &&
           loadedSubjects.some((s) => s.id === loadedSettings.defaultSubjectId)
             ? loadedSettings.defaultSubjectId
-            : loadedSubjects[0]?.id ?? null;
+            : null;
 
         setSubjects(loadedSubjects);
         setSessions(loadedSessions);
@@ -399,6 +401,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const setSessionTitle = useCallback((title: string) => {
+    setTimer((prev) => {
+      const updated = { ...prev, title };
+      if (prev.status !== 'idle') {
+        void saveActiveTimerState(updated);
+      }
+      return updated;
+    });
+  }, []);
+
   const startTimer = useCallback(async () => {
     const current = timerRef.current;
     if (current.status === 'running') return;
@@ -500,6 +512,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         subjectId: subj?.id ?? current.subjectId,
         subjectNameSnapshot: subj?.name ?? null,
         subjectColorSnapshot: subj?.color ?? null,
+        title: current.title?.trim() || null,
         startTime: current.startedAtMs,
         endTime: Date.now(),
         durationSeconds: elapsedSeconds,
@@ -680,6 +693,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dismissGoalCelebration,
       setSessionMode,
       selectSubject,
+      setSessionTitle,
       startTimer,
       pauseTimer,
       resumeTimer,
@@ -708,6 +722,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dismissGoalCelebration,
       setSessionMode,
       selectSubject,
+      setSessionTitle,
       startTimer,
       pauseTimer,
       resumeTimer,

@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
+  BackHandler,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
@@ -18,6 +19,7 @@ import {
   ChevronRight,
   Download,
   Minus,
+  Pencil,
   Plus,
   Trash2,
   Upload,
@@ -25,11 +27,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { SubjectPickerModal } from '@/components/SubjectPickerModal';
+import { ToggleButton } from '@/components/ToggleButton';
 import { useApp } from '@/context/AppContext';
 import { buildSessionsCsv, exportDatabaseBackup } from '@/db/database';
-import { ACCENT_OPTIONS } from '@/theme/colors';
+import { ACCENT_OPTIONS, SUBJECT_COLOR_SWATCHES } from '@/theme/colors';
 import { useTheme } from '@/theme/ThemeContext';
-import { BackupPayload, ThemeMode, WeekStartDay } from '@/types';
+import { BackupPayload, Subject, ThemeMode, WeekStartDay } from '@/types';
 import {
   computeMonthlyAnalytics,
   computeSubjectStats,
@@ -38,6 +41,25 @@ import {
   computeYearlyAnalytics,
 } from '@/utils/analytics';
 import { formatDuration } from '@/utils/date';
+
+type SettingsSection =
+  | 'menu'
+  | 'appearance'
+  | 'timer'
+  | 'notifications'
+  | 'tags'
+  | 'preferences'
+  | 'data';
+
+const SECTION_TITLES: Record<SettingsSection, string> = {
+  menu: 'Settings',
+  appearance: 'Appearance',
+  timer: 'Timer',
+  notifications: 'Notifications',
+  tags: 'Study tags',
+  preferences: 'Study preferences',
+  data: 'Data management',
+};
 
 const THEME_MODES: Array<{ key: ThemeMode; label: string }> = [
   { key: 'dark', label: 'Dark' },
@@ -54,22 +76,60 @@ export default function SettingsScreen() {
     subjects,
     sessions,
     todayGoal,
+    addSubject,
+    editSubject,
+    removeSubject,
     updateAppSettings,
     updateTodayGoal,
     restoreFromBackup,
     wipeAllData,
   } = useApp();
 
+  const [section, setSection] = useState<SettingsSection>('menu');
   const [defaultSubjectModalOpen, setDefaultSubjectModalOpen] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<BackupPayload | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  // Tag management state (only in Settings)
+  const [tagFormMode, setTagFormMode] = useState<'none' | 'create' | 'edit'>('none');
+  const [editingTag, setEditingTag] = useState<Subject | null>(null);
+  const [tagNameInput, setTagNameInput] = useState('');
+  const [tagColorInput, setTagColorInput] = useState(SUBJECT_COLOR_SWATCHES[0]);
+  const [deleteTagTarget, setDeleteTagTarget] = useState<Subject | null>(null);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (tagFormMode !== 'none') {
+        setTagFormMode('none');
+        return true;
+      }
+      if (section !== 'menu') {
+        setSection('menu');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [section, tagFormMode]);
+
+  const handleBack = () => {
+    if (tagFormMode !== 'none') {
+      setTagFormMode('none');
+      return;
+    }
+    if (section !== 'menu') {
+      setSection('menu');
+      return;
+    }
+    router.back();
+  };
+
   const defaultSubject = subjects.find((s) => s.id === settings.defaultSubjectId);
 
   const showToast = (msg: string) => {
     setStatusMessage(msg);
-    setTimeout(() => setStatusMessage(null), 3500);
+    setTimeout(() => setStatusMessage(null), 3000);
   };
 
   const shareTextFile = async (
@@ -104,11 +164,7 @@ export default function SettingsScreen() {
   const handleExportCsv = async () => {
     try {
       const csv = buildSessionsCsv(sessions);
-      await shareTextFile(
-        `focusflow-history-${Date.now()}.csv`,
-        csv,
-        'text/csv'
-      );
+      await shareTextFile(`focusflow-history-${Date.now()}.csv`, csv, 'text/csv');
     } catch {
       Alert.alert('Export failed', 'Could not export study history.');
     }
@@ -173,6 +229,17 @@ export default function SettingsScreen() {
     }
   };
 
+  const handleSaveTag = async () => {
+    const trimmed = tagNameInput.trim();
+    if (!trimmed) return;
+    if (tagFormMode === 'create') {
+      await addSubject(trimmed, tagColorInput);
+    } else if (tagFormMode === 'edit' && editingTag) {
+      await editSubject(editingTag.id, trimmed, tagColorInput);
+    }
+    setTagFormMode('none');
+  };
+
   const StepperRow = ({
     label,
     valueLabel,
@@ -180,6 +247,7 @@ export default function SettingsScreen() {
     onIncrement,
     canDecrement,
     canIncrement,
+    last = false,
   }: {
     label: string;
     valueLabel: string;
@@ -187,8 +255,17 @@ export default function SettingsScreen() {
     onIncrement: () => void;
     canDecrement: boolean;
     canIncrement: boolean;
+    last?: boolean;
   }) => (
-    <View style={[styles.row, { borderBottomColor: colors.border }]}>
+    <View
+      style={[
+        styles.row,
+        !last && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.border,
+        },
+      ]}
+    >
       <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>{label}</Text>
       <View style={styles.stepper}>
         <Pressable
@@ -198,12 +275,11 @@ export default function SettingsScreen() {
             styles.stepBtn,
             {
               backgroundColor: colors.elevatedCard,
-              borderColor: colors.border,
               opacity: !canDecrement ? 0.35 : pressed ? 0.7 : 1,
             },
           ]}
         >
-          <Minus size={14} color={colors.textPrimary} />
+          <Minus size={15} color={colors.textPrimary} />
         </Pressable>
         <Text style={[styles.stepVal, { color: colors.textPrimary }]}>
           {valueLabel}
@@ -215,12 +291,11 @@ export default function SettingsScreen() {
             styles.stepBtn,
             {
               backgroundColor: colors.elevatedCard,
-              borderColor: colors.border,
               opacity: !canIncrement ? 0.35 : pressed ? 0.7 : 1,
             },
           ]}
         >
-          <Plus size={14} color={colors.textPrimary} />
+          <Plus size={15} color={colors.textPrimary} />
         </Pressable>
       </View>
     </View>
@@ -240,47 +315,79 @@ export default function SettingsScreen() {
     <View
       style={[
         styles.row,
-        !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+        !last && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.border,
+        },
       ]}
     >
       <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>{label}</Text>
-      <Switch
+      <ToggleButton
         value={value}
         onValueChange={onValueChange}
-        trackColor={{ false: colors.elevatedCard, true: colors.accentSoft }}
-        thumbColor={value ? colors.accent : colors.textMuted}
+        accessibilityLabel={label}
       />
     </View>
+  );
+
+  const MenuRow = ({
+    label,
+    subtitle,
+    onPress,
+    last = false,
+  }: {
+    label: string;
+    subtitle: string;
+    onPress: () => void;
+    last?: boolean;
+  }) => (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.menuRow,
+        !last && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.border,
+        },
+        { opacity: pressed ? 0.7 : 1 },
+      ]}
+    >
+      <View style={styles.menuRowText}>
+        <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>{label}</Text>
+        <Text style={[styles.rowSub, { color: colors.textSecondary }]}>
+          {subtitle}
+        </Text>
+      </View>
+      <ChevronRight size={17} color={colors.textSecondary} />
+    </Pressable>
   );
 
   return (
     <View
       style={[
         styles.screen,
-        { backgroundColor: colors.background, paddingTop: insets.top },
+        { backgroundColor: colors.background, paddingTop: insets.top + 8 },
       ]}
     >
       <View style={styles.header}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={styles.headerLeft}>
           <Pressable
-            onPress={() => router.back()}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 18,
-              backgroundColor: colors.card,
-              borderWidth: 1,
-              borderColor: colors.border,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
+            onPress={handleBack}
+            accessibilityLabel="Back"
+            style={({ pressed }) => [styles.backBtn, { opacity: pressed ? 0.65 : 1 }]}
           >
-            <ArrowLeft size={18} color={colors.textPrimary} />
+            <ArrowLeft size={20} color={colors.textPrimary} />
           </Pressable>
-          <Text style={[styles.title, { color: colors.textPrimary }]}>Settings</Text>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>
+            {tagFormMode === 'create'
+              ? 'New tag'
+              : tagFormMode === 'edit'
+              ? 'Edit tag'
+              : SECTION_TITLES[section]}
+          </Text>
         </View>
         {statusMessage ? (
-          <Text style={[styles.toastText, { color: colors.success }]}>
+          <Text style={[styles.toastText, { color: colors.accent }]}>
             {statusMessage}
           </Text>
         ) : null}
@@ -290,388 +397,537 @@ export default function SettingsScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Appearance */}
-        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-          Appearance
-        </Text>
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.subLabel, { color: colors.textSecondary }]}>
-            Theme
-          </Text>
-          <View
-            style={[
-              styles.segmentBar,
-              {
-                backgroundColor: colors.secondaryBackground,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            {THEME_MODES.map((m) => {
-              const active = settings.themeMode === m.key;
-              return (
-                <Pressable
-                  key={m.key}
-                  onPress={() => updateAppSettings({ themeMode: m.key })}
-                  style={[
-                    styles.segmentPill,
-                    active && {
-                      backgroundColor: colors.elevatedCard,
-                      borderColor: colors.border,
-                      borderWidth: 1,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      {
-                        color: active ? colors.textPrimary : colors.textSecondary,
-                      },
-                    ]}
-                  >
-                    {m.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+        {section === 'menu' ? (
+          <View style={[styles.card, { backgroundColor: colors.card }]}>
+            <MenuRow
+              label="Appearance"
+              subtitle={`Theme: ${settings.themeMode}`}
+              onPress={() => setSection('appearance')}
+            />
+            <MenuRow
+              label="Timer"
+              subtitle={`${settings.focusDurationMinutes}m focus · ${settings.shortBreakMinutes}m break`}
+              onPress={() => setSection('timer')}
+            />
+            <MenuRow
+              label="Notifications"
+              subtitle="Sound, vibration, and timer alerts"
+              onPress={() => setSection('notifications')}
+            />
+            <MenuRow
+              label="Study tags"
+              subtitle={`${subjects.length} tags`}
+              onPress={() => setSection('tags')}
+            />
+            <MenuRow
+              label="Study preferences"
+              subtitle={`Daily goal: ${formatDuration(todayGoal.targetSeconds)}`}
+              onPress={() => setSection('preferences')}
+            />
+            <MenuRow
+              label="Data management"
+              subtitle="Export CSV, analytics, backup & reset"
+              onPress={() => setSection('data')}
+              last
+            />
           </View>
+        ) : null}
 
-          <Text
-            style={[
-              styles.subLabel,
-              { color: colors.textSecondary, marginTop: 14 },
-            ]}
-          >
-            Accent Color
-          </Text>
-          <View style={styles.accentRow}>
-            {ACCENT_OPTIONS.map((opt) => {
-              const active = settings.accentColor === opt.value;
-              return (
-                <Pressable
-                  key={opt.value}
-                  onPress={() => updateAppSettings({ accentColor: opt.value })}
-                  style={[
-                    styles.accentChip,
-                    {
-                      borderColor: active ? opt.value : colors.border,
-                      backgroundColor: active
-                        ? colors.elevatedCard
-                        : colors.secondaryBackground,
-                    },
-                  ]}
-                >
-                  <View
-                    style={[styles.accentDot, { backgroundColor: opt.value }]}
-                  />
-                  <Text
-                    style={[styles.accentLabel, { color: colors.textPrimary }]}
-                  >
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Timer */}
-        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-          Timer
-        </Text>
-        <View
-          style={[
-            styles.card,
-            styles.noPadCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <StepperRow
-            label="Focus duration"
-            valueLabel={`${settings.focusDurationMinutes}m`}
-            canDecrement={settings.focusDurationMinutes > 5}
-            canIncrement={settings.focusDurationMinutes < 90}
-            onDecrement={() =>
-              updateAppSettings({
-                focusDurationMinutes: Math.max(5, settings.focusDurationMinutes - 5),
-              })
-            }
-            onIncrement={() =>
-              updateAppSettings({
-                focusDurationMinutes: Math.min(90, settings.focusDurationMinutes + 5),
-              })
-            }
-          />
-          <StepperRow
-            label="Short break"
-            valueLabel={`${settings.shortBreakMinutes}m`}
-            canDecrement={settings.shortBreakMinutes > 1}
-            canIncrement={settings.shortBreakMinutes < 30}
-            onDecrement={() =>
-              updateAppSettings({
-                shortBreakMinutes: Math.max(1, settings.shortBreakMinutes - 1),
-              })
-            }
-            onIncrement={() =>
-              updateAppSettings({
-                shortBreakMinutes: Math.min(30, settings.shortBreakMinutes + 1),
-              })
-            }
-          />
-          <StepperRow
-            label="Long break"
-            valueLabel={`${settings.longBreakMinutes}m`}
-            canDecrement={settings.longBreakMinutes > 5}
-            canIncrement={settings.longBreakMinutes < 60}
-            onDecrement={() =>
-              updateAppSettings({
-                longBreakMinutes: Math.max(5, settings.longBreakMinutes - 5),
-              })
-            }
-            onIncrement={() =>
-              updateAppSettings({
-                longBreakMinutes: Math.min(60, settings.longBreakMinutes + 5),
-              })
-            }
-          />
-          <StepperRow
-            label="Long break interval"
-            valueLabel={`${settings.longBreakInterval}x`}
-            canDecrement={settings.longBreakInterval > 2}
-            canIncrement={settings.longBreakInterval < 8}
-            onDecrement={() =>
-              updateAppSettings({
-                longBreakInterval: Math.max(2, settings.longBreakInterval - 1),
-              })
-            }
-            onIncrement={() =>
-              updateAppSettings({
-                longBreakInterval: Math.min(8, settings.longBreakInterval + 1),
-              })
-            }
-          />
-          <ToggleRow
-            label="Auto-start breaks"
-            value={settings.autoStartBreaks}
-            onValueChange={(v) => updateAppSettings({ autoStartBreaks: v })}
-          />
-          <ToggleRow
-            label="Auto-start focus sessions"
-            value={settings.autoStartFocus}
-            onValueChange={(v) => updateAppSettings({ autoStartFocus: v })}
-            last
-          />
-        </View>
-
-        {/* Notifications */}
-        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-          Notifications
-        </Text>
-        <View
-          style={[
-            styles.card,
-            styles.noPadCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <ToggleRow
-            label="Completion sound"
-            value={settings.completionSound}
-            onValueChange={(v) => updateAppSettings({ completionSound: v })}
-          />
-          <ToggleRow
-            label="Vibration"
-            value={settings.vibration}
-            onValueChange={(v) => updateAppSettings({ vibration: v })}
-          />
-          <ToggleRow
-            label="Timer notifications"
-            value={settings.timerNotifications}
-            onValueChange={(v) => updateAppSettings({ timerNotifications: v })}
-            last
-          />
-        </View>
-
-        {/* Study Preferences */}
-        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-          Study Preferences
-        </Text>
-        <View
-          style={[
-            styles.card,
-            styles.noPadCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <StepperRow
-            label="Daily focus goal"
-            valueLabel={formatDuration(todayGoal.targetSeconds)}
-            canDecrement={todayGoal.targetSeconds > 1800}
-            canIncrement={todayGoal.targetSeconds < 12 * 3600}
-            onDecrement={() =>
-              updateTodayGoal(Math.max(1800, todayGoal.targetSeconds - 1800))
-            }
-            onIncrement={() =>
-              updateTodayGoal(Math.min(12 * 3600, todayGoal.targetSeconds + 1800))
-            }
-          />
-
-          <Pressable
-            onPress={() => setDefaultSubjectModalOpen(true)}
-            style={({ pressed }) => [
-              styles.row,
-              {
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderBottomColor: colors.border,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
-              Default subject
+        {section === 'appearance' ? (
+          <View style={[styles.card, styles.padCard, { backgroundColor: colors.card }]}>
+            <Text style={[styles.subLabel, { color: colors.textSecondary }]}>
+              Theme
             </Text>
-            <View style={styles.valueAction}>
-              <Text style={[styles.valueText, { color: colors.textSecondary }]}>
-                {defaultSubject?.name ?? 'None'}
-              </Text>
-              <ChevronRight size={16} color={colors.textMuted} />
-            </View>
-          </Pressable>
-
-          <View style={styles.row}>
-            <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
-              Week starts on
-            </Text>
-            <View style={styles.weekToggleRow}>
-              {(['monday', 'sunday'] as WeekStartDay[]).map((day) => {
-                const active = settings.weekStartDay === day;
+            <View
+              style={[styles.segmentBar, { backgroundColor: colors.elevatedCard }]}
+            >
+              {THEME_MODES.map((m) => {
+                const active = settings.themeMode === m.key;
                 return (
                   <Pressable
-                    key={day}
-                    onPress={() => updateAppSettings({ weekStartDay: day })}
+                    key={m.key}
+                    onPress={() => updateAppSettings({ themeMode: m.key })}
                     style={[
-                      styles.weekPill,
-                      {
-                        backgroundColor: active
-                          ? colors.accentSoft
-                          : colors.elevatedCard,
-                        borderColor: active ? colors.accent : colors.border,
-                      },
+                      styles.segmentPill,
+                      active && { backgroundColor: colors.accent },
                     ]}
                   >
                     <Text
                       style={[
-                        styles.weekPillText,
-                        { color: active ? colors.accent : colors.textSecondary },
+                        styles.segmentText,
+                        {
+                          color: active ? '#0F2A27' : colors.textSecondary,
+                          fontFamily: active
+                            ? 'Inter_600SemiBold'
+                            : 'Inter_500Medium',
+                        },
                       ]}
                     >
-                      {day === 'monday' ? 'Mon' : 'Sun'}
+                      {m.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text
+              style={[
+                styles.subLabel,
+                { color: colors.textSecondary, marginTop: 18 },
+              ]}
+            >
+              Accent color
+            </Text>
+            <View style={styles.accentGrid}>
+              {ACCENT_OPTIONS.map((opt) => {
+                const active = settings.accentColor === opt.value;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    onPress={() => updateAppSettings({ accentColor: opt.value })}
+                    style={[
+                      styles.accentOption,
+                      {
+                        backgroundColor: active
+                          ? colors.elevatedCard
+                          : 'transparent',
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[styles.accentDot, { backgroundColor: opt.value }]}
+                    />
+                    <Text
+                      style={[
+                        styles.accentLabel,
+                        {
+                          color: active ? colors.accent : colors.textPrimary,
+                          fontFamily: active
+                            ? 'Inter_600SemiBold'
+                            : 'Inter_400Regular',
+                        },
+                      ]}
+                    >
+                      {opt.label}
                     </Text>
                   </Pressable>
                 );
               })}
             </View>
           </View>
-        </View>
+        ) : null}
 
-        {/* Data Management */}
-        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-          Data Management
-        </Text>
-        <View
-          style={[
-            styles.card,
-            styles.noPadCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Pressable
-            onPress={handleExportCsv}
-            style={({ pressed }) => [
-              styles.row,
-              {
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderBottomColor: colors.border,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
-              Export study history (CSV)
-            </Text>
-            <Download size={16} color={colors.textSecondary} />
-          </Pressable>
+        {section === 'timer' ? (
+          <View style={[styles.card, { backgroundColor: colors.card }]}>
+            <StepperRow
+              label="Focus duration"
+              valueLabel={`${settings.focusDurationMinutes}m`}
+              canDecrement={settings.focusDurationMinutes > 5}
+              canIncrement={settings.focusDurationMinutes < 120}
+              onDecrement={() =>
+                updateAppSettings({
+                  focusDurationMinutes: Math.max(5, settings.focusDurationMinutes - 5),
+                })
+              }
+              onIncrement={() =>
+                updateAppSettings({
+                  focusDurationMinutes: Math.min(120, settings.focusDurationMinutes + 5),
+                })
+              }
+            />
+            <StepperRow
+              label="Short break"
+              valueLabel={`${settings.shortBreakMinutes}m`}
+              canDecrement={settings.shortBreakMinutes > 1}
+              canIncrement={settings.shortBreakMinutes < 30}
+              onDecrement={() =>
+                updateAppSettings({
+                  shortBreakMinutes: Math.max(1, settings.shortBreakMinutes - 1),
+                })
+              }
+              onIncrement={() =>
+                updateAppSettings({
+                  shortBreakMinutes: Math.min(30, settings.shortBreakMinutes + 1),
+                })
+              }
+            />
+            <StepperRow
+              label="Long break"
+              valueLabel={`${settings.longBreakMinutes}m`}
+              canDecrement={settings.longBreakMinutes > 5}
+              canIncrement={settings.longBreakMinutes < 60}
+              onDecrement={() =>
+                updateAppSettings({
+                  longBreakMinutes: Math.max(5, settings.longBreakMinutes - 5),
+                })
+              }
+              onIncrement={() =>
+                updateAppSettings({
+                  longBreakMinutes: Math.min(60, settings.longBreakMinutes + 5),
+                })
+              }
+            />
+            <StepperRow
+              label="Long break interval"
+              valueLabel={`${settings.longBreakInterval}x`}
+              canDecrement={settings.longBreakInterval > 2}
+              canIncrement={settings.longBreakInterval < 8}
+              onDecrement={() =>
+                updateAppSettings({
+                  longBreakInterval: Math.max(2, settings.longBreakInterval - 1),
+                })
+              }
+              onIncrement={() =>
+                updateAppSettings({
+                  longBreakInterval: Math.min(8, settings.longBreakInterval + 1),
+                })
+              }
+            />
+            <ToggleRow
+              label="Auto-start breaks"
+              value={settings.autoStartBreaks}
+              onValueChange={(v) => updateAppSettings({ autoStartBreaks: v })}
+            />
+            <ToggleRow
+              label="Auto-start focus sessions"
+              value={settings.autoStartFocus}
+              onValueChange={(v) => updateAppSettings({ autoStartFocus: v })}
+              last
+            />
+          </View>
+        ) : null}
 
-          <Pressable
-            onPress={handleExportAnalytics}
-            style={({ pressed }) => [
-              styles.row,
-              {
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderBottomColor: colors.border,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
-              Export analytics data (JSON)
-            </Text>
-            <Download size={16} color={colors.textSecondary} />
-          </Pressable>
+        {section === 'notifications' ? (
+          <View style={[styles.card, { backgroundColor: colors.card }]}>
+            <ToggleRow
+              label="Completion sound"
+              value={settings.completionSound}
+              onValueChange={(v) => updateAppSettings({ completionSound: v })}
+            />
+            <ToggleRow
+              label="Vibration"
+              value={settings.vibration}
+              onValueChange={(v) => updateAppSettings({ vibration: v })}
+            />
+            <ToggleRow
+              label="Timer notifications"
+              value={settings.timerNotifications}
+              onValueChange={(v) => updateAppSettings({ timerNotifications: v })}
+              last
+            />
+          </View>
+        ) : null}
 
-          <Pressable
-            onPress={handleBackupDatabase}
-            style={({ pressed }) => [
-              styles.row,
-              {
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderBottomColor: colors.border,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
-              Backup local database
-            </Text>
-            <Download size={16} color={colors.textSecondary} />
-          </Pressable>
+        {section === 'tags' ? (
+          tagFormMode === 'none' ? (
+            <>
+              <Pressable
+                onPress={() => {
+                  setEditingTag(null);
+                  setTagNameInput('');
+                  setTagColorInput(SUBJECT_COLOR_SWATCHES[0]);
+                  setTagFormMode('create');
+                }}
+                style={({ pressed }) => [
+                  styles.addTagBtn,
+                  { backgroundColor: colors.accent, opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                <Plus size={16} color="#0F2A27" />
+                <Text style={styles.addTagBtnText}>Add new tag</Text>
+              </Pressable>
 
-          <Pressable
-            onPress={handlePickRestore}
-            style={({ pressed }) => [
-              styles.row,
-              {
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderBottomColor: colors.border,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
-              Restore from backup
-            </Text>
-            <Upload size={16} color={colors.textSecondary} />
-          </Pressable>
+              <View style={[styles.card, { backgroundColor: colors.card }]}>
+                {subjects.length === 0 ? (
+                  <Text style={[styles.emptyTagsText, { color: colors.textSecondary }]}>
+                    No tags yet. Tap Add new tag to create one.
+                  </Text>
+                ) : (
+                  subjects.map((subj, idx) => {
+                    const isLast = idx === subjects.length - 1;
+                    return (
+                      <View
+                        key={subj.id}
+                        style={[
+                          styles.row,
+                          !isLast && {
+                            borderBottomWidth: StyleSheet.hairlineWidth,
+                            borderBottomColor: colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.rowLabel, { color: colors.textPrimary }]}
+                          numberOfLines={1}
+                        >
+                          {subj.name}
+                        </Text>
+                        <View style={styles.tagActions}>
+                          <Pressable
+                            onPress={() => {
+                              setEditingTag(subj);
+                              setTagNameInput(subj.name);
+                              setTagColorInput(subj.color);
+                              setTagFormMode('edit');
+                            }}
+                            accessibilityLabel={`Edit ${subj.name}`}
+                            style={styles.tagIconBtn}
+                          >
+                            <Pencil size={16} color={colors.textSecondary} />
+                          </Pressable>
+                          <Pressable
+                            onPress={() => setDeleteTagTarget(subj)}
+                            accessibilityLabel={`Delete ${subj.name}`}
+                            style={styles.tagIconBtn}
+                          >
+                            <Trash2 size={16} color={colors.danger} />
+                          </Pressable>
+                        </View>
+                      </View>
+                    );
+                  })
+                )}
+              </View>
+            </>
+          ) : (
+            <View style={[styles.card, styles.padCard, { backgroundColor: colors.card }]}>
+              <Text style={[styles.subLabel, { color: colors.textSecondary }]}>
+                Tag name
+              </Text>
+              <TextInput
+                value={tagNameInput}
+                onChangeText={setTagNameInput}
+                placeholder="e.g. GS1"
+                placeholderTextColor={colors.textMuted}
+                autoFocus
+                maxLength={40}
+                style={[
+                  styles.tagInput,
+                  {
+                    backgroundColor: colors.elevatedCard,
+                    color: colors.textPrimary,
+                  },
+                ]}
+              />
 
-          <Pressable
-            onPress={() => setClearConfirmOpen(true)}
-            style={({ pressed }) => [
-              styles.row,
-              { opacity: pressed ? 0.75 : 1 },
-            ]}
-          >
-            <Text style={[styles.rowLabel, { color: colors.danger }]}>
-              Clear all session data
-            </Text>
-            <Trash2 size={16} color={colors.danger} />
-          </Pressable>
-        </View>
+              <Text
+                style={[
+                  styles.subLabel,
+                  { color: colors.textSecondary, marginTop: 16 },
+                ]}
+              >
+                Color
+              </Text>
+              <View style={styles.swatchRow}>
+                {SUBJECT_COLOR_SWATCHES.map((swatch) => {
+                  const active = tagColorInput === swatch;
+                  return (
+                    <Pressable
+                      key={swatch}
+                      onPress={() => setTagColorInput(swatch)}
+                      style={[
+                        styles.swatch,
+                        {
+                          backgroundColor: swatch,
+                          opacity: active ? 1 : 0.45,
+                          transform: [{ scale: active ? 1.12 : 1 }],
+                        },
+                      ]}
+                    />
+                  );
+                })}
+              </View>
+
+              <Pressable
+                onPress={handleSaveTag}
+                disabled={!tagNameInput.trim()}
+                style={({ pressed }) => [
+                  styles.saveTagBtn,
+                  {
+                    backgroundColor: tagNameInput.trim()
+                      ? colors.accent
+                      : colors.elevatedCard,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.saveTagBtnText,
+                    {
+                      color: tagNameInput.trim() ? '#0F2A27' : colors.textMuted,
+                    },
+                  ]}
+                >
+                  {tagFormMode === 'create' ? 'Create tag' : 'Save changes'}
+                </Text>
+              </Pressable>
+            </View>
+          )
+        ) : null}
+
+        {section === 'preferences' ? (
+          <View style={[styles.card, { backgroundColor: colors.card }]}>
+            <StepperRow
+              label="Daily focus goal"
+              valueLabel={formatDuration(todayGoal.targetSeconds)}
+              canDecrement={todayGoal.targetSeconds > 1800}
+              canIncrement={todayGoal.targetSeconds < 12 * 3600}
+              onDecrement={() =>
+                updateTodayGoal(Math.max(1800, todayGoal.targetSeconds - 1800))
+              }
+              onIncrement={() =>
+                updateTodayGoal(Math.min(12 * 3600, todayGoal.targetSeconds + 1800))
+              }
+            />
+
+            <Pressable
+              onPress={() => setDefaultSubjectModalOpen(true)}
+              style={({ pressed }) => [
+                styles.row,
+                {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.border,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
+                Default tag
+              </Text>
+              <View style={styles.valueAction}>
+                <Text style={[styles.valueText, { color: colors.textSecondary }]}>
+                  {defaultSubject?.name ?? 'None'}
+                </Text>
+                <ChevronRight size={16} color={colors.textSecondary} />
+              </View>
+            </Pressable>
+
+            <View style={styles.row}>
+              <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
+                Week starts on
+              </Text>
+              <View style={styles.weekToggleRow}>
+                {(['monday', 'sunday'] as WeekStartDay[]).map((day) => {
+                  const active = settings.weekStartDay === day;
+                  return (
+                    <Pressable
+                      key={day}
+                      onPress={() => updateAppSettings({ weekStartDay: day })}
+                      style={[
+                        styles.weekTab,
+                        {
+                          backgroundColor: active
+                            ? colors.accent
+                            : colors.elevatedCard,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.weekTabText,
+                          {
+                            color: active ? '#0F2A27' : colors.textSecondary,
+                            fontFamily: active
+                              ? 'Inter_600SemiBold'
+                              : 'Inter_500Medium',
+                          },
+                        ]}
+                      >
+                        {day === 'monday' ? 'Mon' : 'Sun'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </View>
+        ) : null}
+
+        {section === 'data' ? (
+          <View style={[styles.card, { backgroundColor: colors.card }]}>
+            <Pressable
+              onPress={handleExportCsv}
+              style={({ pressed }) => [
+                styles.row,
+                {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.border,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
+                Export study history (CSV)
+              </Text>
+              <Download size={16} color={colors.textSecondary} />
+            </Pressable>
+
+            <Pressable
+              onPress={handleExportAnalytics}
+              style={({ pressed }) => [
+                styles.row,
+                {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.border,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
+                Export analytics data (JSON)
+              </Text>
+              <Download size={16} color={colors.textSecondary} />
+            </Pressable>
+
+            <Pressable
+              onPress={handleBackupDatabase}
+              style={({ pressed }) => [
+                styles.row,
+                {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.border,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
+                Backup local database
+              </Text>
+              <Download size={16} color={colors.textSecondary} />
+            </Pressable>
+
+            <Pressable
+              onPress={handlePickRestore}
+              style={({ pressed }) => [
+                styles.row,
+                {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.border,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>
+                Restore from backup
+              </Text>
+              <Upload size={16} color={colors.textSecondary} />
+            </Pressable>
+
+            <Pressable
+              onPress={() => setClearConfirmOpen(true)}
+              style={({ pressed }) => [
+                styles.row,
+                { opacity: pressed ? 0.75 : 1 },
+              ]}
+            >
+              <Text style={[styles.rowLabel, { color: colors.danger }]}>
+                Clear all session data
+              </Text>
+              <Trash2 size={16} color={colors.danger} />
+            </Pressable>
+          </View>
+        ) : null}
 
         <View style={{ height: 32 }} />
       </ScrollView>
@@ -684,23 +940,38 @@ export default function SettingsScreen() {
       />
 
       <ConfirmModal
+        visible={deleteTagTarget !== null}
+        title="Delete tag"
+        message={`Delete "${deleteTagTarget?.name}"? Past session records will be preserved.`}
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setDeleteTagTarget(null)}
+        onConfirm={async () => {
+          if (deleteTagTarget) {
+            await removeSubject(deleteTagTarget.id);
+            setDeleteTagTarget(null);
+          }
+        }}
+      />
+
+      <ConfirmModal
         visible={clearConfirmOpen}
-        title="Clear All Data"
-        message="This will permanently delete all recorded study sessions and reset daily goal progress. Subjects and settings will be kept."
-        confirmLabel="Clear Data"
+        title="Clear all data"
+        message="This will permanently delete all recorded study sessions and reset daily goal progress. Tags and settings will be kept."
+        confirmLabel="Clear data"
         destructive
         onCancel={() => setClearConfirmOpen(false)}
         onConfirm={async () => {
           setClearConfirmOpen(false);
           await wipeAllData();
-          showToast('All session data cleared');
+          showToast('Session data cleared');
         }}
       />
 
       <ConfirmModal
         visible={pendingRestore !== null}
-        title="Restore Backup"
-        message="Restoring from backup will replace your current subjects, sessions, and settings."
+        title="Restore backup"
+        message="Restoring from backup will replace your current tags, sessions, and settings."
         confirmLabel="Restore"
         destructive
         onCancel={() => setPendingRestore(null)}
@@ -724,9 +995,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  backBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     fontSize: 22,
@@ -739,59 +1020,76 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingTop: 8,
-  },
-  sectionTitle: {
-    fontSize: 12,
-    fontFamily: 'Inter_600SemiBold',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginTop: 14,
-    marginBottom: 8,
+    paddingTop: 4,
   },
   card: {
     borderRadius: 12,
-    borderWidth: 1,
-    padding: 14,
-  },
-  noPadCard: {
-    padding: 0,
     overflow: 'hidden',
   },
-  subLabel: {
+  padCard: {
+    padding: 16,
+  },
+  menuRow: {
+    minHeight: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  menuRowText: {
+    flex: 1,
+    gap: 2,
+  },
+  row: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+  },
+  rowLabel: {
+    fontSize: 15,
+    fontFamily: 'Inter_500Medium',
+    flex: 1,
+  },
+  rowSub: {
     fontSize: 12,
+    fontFamily: 'Inter_400Regular',
+  },
+  subLabel: {
+    fontSize: 13,
     fontFamily: 'Inter_500Medium',
     marginBottom: 8,
   },
   segmentBar: {
     flexDirection: 'row',
-    borderRadius: 9,
-    borderWidth: 1,
+    borderRadius: 10,
     padding: 3,
   },
   segmentPill: {
     flex: 1,
-    paddingVertical: 7,
-    borderRadius: 6,
+    minHeight: 44,
+    borderRadius: 8,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   segmentText: {
     fontSize: 13,
-    fontFamily: 'Inter_500Medium',
   },
-  accentRow: {
+  accentGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
   },
-  accentChip: {
+  accentOption: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 12,
     borderRadius: 8,
-    borderWidth: 1,
   },
   accentDot: {
     width: 10,
@@ -799,33 +1097,17 @@ const styles = StyleSheet.create({
     borderRadius: 5,
   },
   accentLabel: {
-    fontSize: 12,
-    fontFamily: 'Inter_500Medium',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'transparent',
-  },
-  rowLabel: {
-    fontSize: 14,
-    fontFamily: 'Inter_400Regular',
-    flex: 1,
+    fontSize: 13,
   },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   stepBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 7,
-    borderWidth: 1,
+    width: 44,
+    height: 44,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -840,6 +1122,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    minHeight: 44,
   },
   valueText: {
     fontSize: 13,
@@ -847,16 +1130,73 @@ const styles = StyleSheet.create({
   },
   weekToggleRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
   },
-  weekPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 7,
-    borderWidth: 1,
+  weekTab: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  weekPillText: {
-    fontSize: 12,
-    fontFamily: 'Inter_500Medium',
+  weekTabText: {
+    fontSize: 13,
+  },
+  addTagBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 44,
+    borderRadius: 10,
+    marginBottom: 14,
+  },
+  addTagBtnText: {
+    color: '#0F2A27',
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  emptyTagsText: {
+    fontSize: 13,
+    fontFamily: 'Inter_400Regular',
+    padding: 16,
+  },
+  tagActions: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  tagIconBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tagInput: {
+    minHeight: 44,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    fontSize: 15,
+    fontFamily: 'Inter_400Regular',
+  },
+  swatchRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 14,
+  },
+  swatch: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+  },
+  saveTagBtn: {
+    marginTop: 22,
+    minHeight: 44,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveTagBtnText: {
+    fontSize: 15,
+    fontFamily: 'Inter_600SemiBold',
   },
 });
