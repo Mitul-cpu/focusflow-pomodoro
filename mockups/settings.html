@@ -16,6 +16,7 @@
       --danger: #FF8A8A;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    button, input { font-family: inherit; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
       background: var(--bg);
@@ -131,6 +132,22 @@
     }
     .toggle-btn.on .toggle-knob { transform: translateX(18px); }
 
+    .action-btn {
+      width: 100%;
+      min-height: 48px;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 400;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--divider);
+      cursor: pointer;
+    }
+    .action-icon { color: var(--text-secondary); font-size: 15px; }
     .danger-btn {
       width: 100%;
       min-height: 48px;
@@ -254,6 +271,18 @@
 
     <h2 class="section-heading">Data</h2>
     <div class="card">
+      <button class="action-btn" id="exportCsvBtn">
+        <span>Export study history (CSV)</span>
+        <span class="action-icon">&darr;</span>
+      </button>
+      <button class="action-btn" id="exportAnalyticsBtn">
+        <span>Export analytics data (JSON)</span>
+        <span class="action-icon">&darr;</span>
+      </button>
+      <button class="action-btn" id="backupDbBtn">
+        <span>Backup local database</span>
+        <span class="action-icon">&darr;</span>
+      </button>
       <button class="danger-btn" id="clearDataBtn">Clear all session data</button>
     </div>
   </main>
@@ -282,7 +311,19 @@
 
     function showNote(msg) {
       statusNote.textContent = msg;
-      setTimeout(() => { statusNote.textContent = ''; }, 2500);
+      setTimeout(() => { statusNote.textContent = ''; }, 2800);
+    }
+
+    function downloadFile(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function render() {
@@ -308,8 +349,15 @@
       state = FocusStore.loadState();
       const next = Math.max(min, Math.min(max, state.settings[key] + delta));
       state.settings[key] = next;
-      if (key === 'focusMinutes' && state.timer.status === 'idle') {
-        state.timer.durationSec = next * 60;
+      if (state.timer.status === 'idle') {
+        const mode = state.timer.mode || 'focus';
+        if (
+          (key === 'focusMinutes' && mode === 'focus') ||
+          (key === 'shortBreakMinutes' && mode === 'short_break') ||
+          (key === 'longBreakMinutes' && mode === 'long_break')
+        ) {
+          state.timer.durationSec = next * 60;
+        }
       }
       FocusStore.saveState(state);
       render();
@@ -323,13 +371,90 @@
     document.getElementById('longPlus').addEventListener('click', () => updateDuration('longBreakMinutes', 5, 5, 60));
 
     document.querySelectorAll('.toggle-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         state = FocusStore.loadState();
         const key = btn.dataset.key;
-        state.settings[key] = !state.settings[key];
+        const nextVal = !state.settings[key];
+
+        if (key === 'timerNotifications' && nextVal) {
+          if (!('Notification' in window)) {
+            state.settings.timerNotifications = false;
+            FocusStore.saveState(state);
+            render();
+            showNote('Notifications unsupported');
+            return;
+          }
+          if (Notification.permission === 'denied') {
+            state.settings.timerNotifications = false;
+            FocusStore.saveState(state);
+            render();
+            showNote('Notifications blocked');
+            return;
+          }
+          if (Notification.permission === 'default') {
+            const perm = await Notification.requestPermission();
+            if (perm !== 'granted') {
+              state.settings.timerNotifications = false;
+              FocusStore.saveState(state);
+              render();
+              showNote('Permission denied');
+              return;
+            }
+          }
+        }
+
+        state.settings[key] = nextVal;
         FocusStore.saveState(state);
         render();
       });
+    });
+
+    document.getElementById('exportCsvBtn').addEventListener('click', () => {
+      state = FocusStore.loadState();
+      const esc = (v) => '"' + String(v).replace(/"/g, '""') + '"';
+      const header = ['ID', 'Tag', 'Type', 'Status', 'DurationSeconds', 'StartTime', 'EndTime'];
+      const rows = state.sessions.map((s) => [
+        esc(s.id),
+        esc(s.tag || 'Untagged'),
+        esc(s.type || 'focus'),
+        esc(s.status),
+        String(s.durationSec),
+        esc(new Date(s.startTime).toISOString()),
+        esc(new Date(s.endTime).toISOString()),
+      ]);
+      const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+      downloadFile('focusflow-history.csv', csv, 'text/csv;charset=utf-8');
+      showNote('Exported CSV');
+    });
+
+    document.getElementById('exportAnalyticsBtn').addEventListener('click', () => {
+      state = FocusStore.loadState();
+      const focusSessions = state.sessions.filter((s) => s.type === 'focus');
+      const totalFocusSec = focusSessions.reduce((a, s) => a + s.durationSec, 0);
+      const byTag = {};
+      focusSessions.forEach((s) => {
+        const k = s.tag || 'Untagged';
+        byTag[k] = (byTag[k] || 0) + s.durationSec;
+      });
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        totalFocusSeconds: totalFocusSec,
+        totalFocusSessions: focusSessions.length,
+        byTagSeconds: byTag,
+      };
+      downloadFile('focusflow-analytics.json', JSON.stringify(payload, null, 2), 'application/json');
+      showNote('Exported analytics');
+    });
+
+    document.getElementById('backupDbBtn').addEventListener('click', () => {
+      state = FocusStore.loadState();
+      const backup = {
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        state,
+      };
+      downloadFile('focusflow-backup.json', JSON.stringify(backup, null, 2), 'application/json');
+      showNote('Backup saved');
     });
 
     document.getElementById('clearDataBtn').addEventListener('click', () => {

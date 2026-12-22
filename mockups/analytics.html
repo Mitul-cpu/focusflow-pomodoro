@@ -14,6 +14,7 @@
       --mint: #4EE1B5;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    button, input { font-family: inherit; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
       background: var(--bg);
@@ -302,11 +303,22 @@
       return { filtered, buckets, heading, totalSec, avgText, peakText };
     }
 
+    function getNiceMaxSec(rawMax) {
+      const candidates = [
+        3600, 7200, 10800, 14400, 21600, 28800, 36000, 57600, 72000, 144000, 288000,
+      ];
+      for (const c of candidates) {
+        if (rawMax <= c) return c;
+      }
+      return Math.ceil(rawMax / 72000) * 72000;
+    }
+
     function renderChart(buckets) {
-      const w = 318, h = 156, padL = 34, padR = 6, padT = 14, padB = 26;
+      const w = 318, h = 156, padL = 42, padR = 6, padT = 14, padB = 26;
       const cw = w - padL - padR;
       const ch = h - padT - padB;
-      const maxSec = Math.max(1800, ...buckets.map((b) => b.sec));
+      const rawMax = Math.max(1800, ...buckets.map((b) => b.sec));
+      const maxSec = getNiceMaxSec(rawMax);
       const slot = cw / buckets.length;
       const barW = Math.max(8, Math.min(26, slot * 0.52));
 

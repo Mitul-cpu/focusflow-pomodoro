@@ -15,6 +15,7 @@
       --mint: #4EE1B5;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    button, input { font-family: inherit; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
       background: var(--bg);
@@ -397,6 +398,7 @@
       <div class="secondary-row" id="secondaryRow">
         <button class="subtle-btn" id="stopBtn">Stop</button>
         <button class="subtle-btn" id="resetBtn">Reset</button>
+        <button class="subtle-btn" id="skipBreakBtn" style="display:none">Skip break</button>
       </div>
     </footer>
   </main>
@@ -446,6 +448,9 @@
     const progressRing = document.getElementById('progressRing');
     const ctaBtn = document.getElementById('ctaBtn');
     const secondaryRow = document.getElementById('secondaryRow');
+    const skipBreakBtn = document.getElementById('skipBreakBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const resetBtn = document.getElementById('resetBtn');
     const tagBtn = document.getElementById('tagBtn');
     const activeTagLabel = document.getElementById('activeTagLabel');
     const ringWrap = document.getElementById('ringWrap');
@@ -478,16 +483,33 @@
     function render() {
       state = FocusStore.syncRunningTimer(state);
       const remaining = FocusStore.getRemainingSeconds(state);
-      const total = state.timer.durationSec || state.settings.focusMinutes * 60;
+      const mode = state.timer.mode || 'focus';
+      const isBreak = mode !== 'focus';
+      const total = state.timer.durationSec || FocusStore.getModeDurationSec(mode, state.settings);
       const progress = state.timer.status === 'idle' ? 0 : (total > 0 ? 1 - remaining / total : 0);
 
       timerDisplay.textContent = FocusStore.formatClock(remaining);
       progressRing.style.strokeDashoffset = String(CIRC * (1 - Math.max(0, Math.min(1, progress))));
 
       const isIdle = state.timer.status === 'idle';
+      if (isBreak && isIdle) {
+        idleHint.textContent = mode === 'long_break' ? 'Long break ready' : 'Short break ready';
+      } else {
+        idleHint.textContent = 'Hold and drag to set time';
+      }
       idleHint.classList.toggle('hidden', !isIdle || document.body.classList.contains('adjusting'));
-      ctaBtn.textContent = isIdle ? 'Start Focus' : state.timer.status === 'running' ? 'Pause' : 'Resume';
-      secondaryRow.classList.toggle('visible', !isIdle);
+
+      ctaBtn.textContent = isIdle
+        ? (isBreak ? 'Start Break' : 'Start Focus')
+        : state.timer.status === 'running'
+        ? 'Pause'
+        : 'Resume';
+
+      const showSecondary = !isIdle || isBreak;
+      secondaryRow.classList.toggle('visible', showSecondary);
+      stopBtn.style.display = isIdle ? 'none' : 'inline-flex';
+      resetBtn.style.display = isIdle ? 'none' : 'inline-flex';
+      skipBreakBtn.style.display = isBreak ? 'inline-flex' : 'none';
       renderTagButton();
     }
 
@@ -504,12 +526,13 @@
 
     ctaBtn.addEventListener('click', () => {
       state = FocusStore.loadState();
+      const mode = state.timer.mode || 'focus';
       if (state.timer.status === 'idle') {
-        const durSec = state.settings.focusMinutes * 60;
+        const durSec = FocusStore.getModeDurationSec(mode, state.settings);
         const now = Date.now();
         state.timer = {
           status: 'running',
-          mode: 'focus',
+          mode,
           durationSec: durSec,
           startedAtMs: now,
           endTimeMs: now + durSec * 1000,
@@ -536,17 +559,19 @@
       render();
     });
 
-    document.getElementById('stopBtn').addEventListener('click', () => {
+    stopBtn.addEventListener('click', () => {
       clearInterval(intervalId);
       state = FocusStore.loadState();
+      const mode = state.timer.mode || 'focus';
       const rem = FocusStore.getRemainingSeconds(state);
-      const elapsed = Math.max(1, (state.timer.durationSec || state.settings.focusMinutes * 60) - rem);
+      const total = state.timer.durationSec || FocusStore.getModeDurationSec(mode, state.settings);
+      const elapsed = Math.max(1, total - rem);
       const now = Date.now();
       state.sessions = [
         {
           id: 'sess_' + now,
           tag: state.timer.tag || state.selectedTag || 'Untagged',
-          type: state.timer.mode || 'focus',
+          type: mode,
           status: 'stopped',
           durationSec: elapsed,
           startTime: state.timer.startedAtMs || now - elapsed * 1000,
@@ -556,8 +581,8 @@
       ];
       state.timer = {
         status: 'idle',
-        mode: 'focus',
-        durationSec: state.settings.focusMinutes * 60,
+        mode,
+        durationSec: FocusStore.getModeDurationSec(mode, state.settings),
         startedAtMs: null,
         endTimeMs: null,
         pausedRemainingSec: null,
@@ -567,13 +592,30 @@
       render();
     });
 
-    document.getElementById('resetBtn').addEventListener('click', () => {
+    resetBtn.addEventListener('click', () => {
+      clearInterval(intervalId);
+      state = FocusStore.loadState();
+      const mode = state.timer.mode || 'focus';
+      state.timer = {
+        status: 'idle',
+        mode,
+        durationSec: FocusStore.getModeDurationSec(mode, state.settings),
+        startedAtMs: null,
+        endTimeMs: null,
+        pausedRemainingSec: null,
+        tag: state.selectedTag,
+      };
+      FocusStore.saveState(state);
+      render();
+    });
+
+    skipBreakBtn.addEventListener('click', () => {
       clearInterval(intervalId);
       state = FocusStore.loadState();
       state.timer = {
         status: 'idle',
         mode: 'focus',
-        durationSec: state.settings.focusMinutes * 60,
+        durationSec: FocusStore.getModeDurationSec('focus', state.settings),
         startedAtMs: null,
         endTimeMs: null,
         pausedRemainingSec: null,
@@ -583,10 +625,10 @@
       render();
     });
 
-    // Press-and-hold horizontal scroller
+    // Press-and-hold horizontal scroller (focus mode when idle)
     let holdTimer = null, adjusting = false, startX = 0, startMin = 25;
     ringWrap.addEventListener('pointerdown', (e) => {
-      if (state.timer.status !== 'idle') return;
+      if (state.timer.status !== 'idle' || (state.timer.mode || 'focus') !== 'focus') return;
       startX = e.clientX;
       startMin = state.settings.focusMinutes;
       ringWrap.setPointerCapture(e.pointerId);
@@ -599,7 +641,7 @@
     });
 
     ringWrap.addEventListener('pointermove', (e) => {
-      if (state.timer.status !== 'idle') return;
+      if (state.timer.status !== 'idle' || (state.timer.mode || 'focus') !== 'focus') return;
       const dx = e.clientX - startX;
       if (!adjusting && Math.abs(dx) > 8 && holdTimer) {
         clearTimeout(holdTimer);

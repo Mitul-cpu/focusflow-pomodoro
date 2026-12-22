@@ -14,6 +14,7 @@
       --mint: #4EE1B5;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    button, input { font-family: inherit; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
       background: var(--bg);
@@ -73,6 +74,10 @@
       overflow-x: auto;
       padding-bottom: 8px;
       scrollbar-width: none;
+    }
+    .chips-row.wrap {
+      flex-wrap: wrap;
+      overflow-x: visible;
     }
     .chips-row::-webkit-scrollbar { display: none; }
     .chip {
@@ -171,7 +176,7 @@
       <button class="chip" data-date="7d">7 Days</button>
     </div>
 
-    <div class="chips-row" id="subjectChips"></div>
+    <div class="chips-row wrap" id="subjectChips"></div>
 
     <div class="list-card" id="listContainer"></div>
   </main>
