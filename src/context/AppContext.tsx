@@ -1,0 +1,743 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { AppState, AppStateStatus } from 'react-native';
+import {
+  clearAllData,
+  createSubject,
+  DEFAULT_SETTINGS,
+  deleteSessionById,
+  deleteSubject,
+  getActiveTimerState,
+  getAllSessions,
+  getAllSubjects,
+  getDailyGoalForDate,
+  getSettings,
+  insertSessionIfNotExists,
+  restoreDatabaseBackup,
+  saveActiveTimerState,
+  saveSettings,
+  updateSubject,
+  upsertDailyGoal,
+} from '@/db/database';
+import { ThemeProvider } from '@/theme/ThemeContext';
+import {
+  ActiveTimerState,
+  AppSettings,
+  BackupPayload,
+  DailyGoal,
+  SessionType,
+  StudySession,
+  Subject,
+} from '@/types';
+import { generateId, getLocalDateKey } from '@/utils/date';
+import {
+  cancelAllTimerNotifications,
+  scheduleTimerNotification,
+  setupNotificationsAsync,
+  triggerForegroundCompletionFeedback,
+} from '@/utils/notifications';
+
+interface AppContextValue {
+  isReady: boolean;
+  subjects: Subject[];
+  sessions: StudySession[];
+  settings: AppSettings;
+  todayGoal: DailyGoal;
+  timer: ActiveTimerState;
+  remainingSeconds: number;
+  selectedSubject: Subject | null;
+  goalJustReached: boolean;
+  dismissGoalCelebration: () => void;
+
+  // Timer controls
+  setSessionMode: (mode: SessionType) => void;
+  selectSubject: (subjectId: string | null) => void;
+  startTimer: () => Promise<void>;
+  pauseTimer: () => Promise<void>;
+  resumeTimer: () => Promise<void>;
+  stopTimer: () => Promise<void>;
+  resetTimer: () => Promise<void>;
+  skipBreak: () => Promise<void>;
+
+  // CRUD & Settings
+  addSubject: (name: string, color: string) => Promise<Subject>;
+  editSubject: (id: string, name: string, color: string) => Promise<void>;
+  removeSubject: (id: string) => Promise<void>;
+  removeSession: (id: string) => Promise<void>;
+  updateAppSettings: (partial: Partial<AppSettings>) => Promise<void>;
+  updateTodayGoal: (targetSeconds: number) => Promise<void>;
+  restoreFromBackup: (payload: BackupPayload) => Promise<void>;
+  wipeAllData: () => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+function getDurationForMode(mode: SessionType, settings: AppSettings): number {
+  if (mode === 'focus') return settings.focusDurationMinutes * 60;
+  if (mode === 'short_break') return settings.shortBreakMinutes * 60;
+  return settings.longBreakMinutes * 60;
+}
+
+function createIdleTimer(
+  mode: SessionType,
+  subjectId: string | null,
+  settings: AppSettings,
+  completedFocusCountInCycle = 0
+): ActiveTimerState {
+  return {
+    sessionId: generateId('sess'),
+    sessionType: mode,
+    subjectId,
+    status: 'idle',
+    totalDurationSeconds: getDurationForMode(mode, settings),
+    startedAtMs: null,
+    endTimeMs: null,
+    pausedRemainingMs: null,
+    completedFocusCountInCycle,
+  };
+}
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [isReady, setIsReady] = useState(false);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [sessions, setSessions] = useState<StudySession[]>([]);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [todayGoal, setTodayGoal] = useState<DailyGoal>({
+    id: `goal_${getLocalDateKey(Date.now())}`,
+    date: getLocalDateKey(Date.now()),
+    targetSeconds: DEFAULT_SETTINGS.dailyGoalSeconds,
+  });
+  const [timer, setTimer] = useState<ActiveTimerState>(() =>
+    createIdleTimer('focus', null, DEFAULT_SETTINGS)
+  );
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(
+    DEFAULT_SETTINGS.focusDurationMinutes * 60
+  );
+  const [goalJustReached, setGoalJustReached] = useState(false);
+
+  const timerRef = useRef(timer);
+  timerRef.current = timer;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const subjectsRef = useRef(subjects);
+  subjectsRef.current = subjects;
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const todayGoalRef = useRef(todayGoal);
+  todayGoalRef.current = todayGoal;
+
+  const completingIdsRef = useRef<Set<string>>(new Set());
+
+  const computeRemainingSeconds = useCallback((t: ActiveTimerState): number => {
+    if (t.status === 'running' && t.endTimeMs !== null) {
+      return Math.max(0, Math.ceil((t.endTimeMs - Date.now()) / 1000));
+    }
+    if (t.status === 'paused' && t.pausedRemainingMs !== null) {
+      return Math.max(0, Math.ceil(t.pausedRemainingMs / 1000));
+    }
+    return t.totalDurationSeconds;
+  }, []);
+
+  const handleTimerCompleted = useCallback(
+    async (completedTimer: ActiveTimerState, fromBackgroundRestore = false) => {
+      if (completingIdsRef.current.has(completedTimer.sessionId)) {
+        return;
+      }
+      completingIdsRef.current.add(completedTimer.sessionId);
+
+      const currentSettings = settingsRef.current;
+      const subject =
+        completedTimer.subjectId
+          ? subjectsRef.current.find((s) => s.id === completedTimer.subjectId) ?? null
+          : null;
+
+      const startTime =
+        completedTimer.startedAtMs ??
+        Date.now() - completedTimer.totalDurationSeconds * 1000;
+      const endTime = completedTimer.endTimeMs ?? Date.now();
+
+      const newSession: StudySession = {
+        id: completedTimer.sessionId,
+        subjectId: subject?.id ?? completedTimer.subjectId,
+        subjectNameSnapshot: subject?.name ?? null,
+        subjectColorSnapshot: subject?.color ?? null,
+        startTime,
+        endTime,
+        durationSeconds: completedTimer.totalDurationSeconds,
+        sessionType: completedTimer.sessionType,
+        status: 'completed',
+      };
+
+      const inserted = await insertSessionIfNotExists(newSession);
+      if (inserted) {
+        // Check if daily goal was just reached
+        if (completedTimer.sessionType === 'focus') {
+          const todayKey = getLocalDateKey(Date.now());
+          const prevTodayFocus = sessionsRef.current
+            .filter(
+              (s) =>
+                s.sessionType === 'focus' &&
+                s.status === 'completed' &&
+                getLocalDateKey(s.startTime) === todayKey
+            )
+            .reduce((acc, s) => acc + s.durationSeconds, 0);
+          const target = todayGoalRef.current.targetSeconds;
+          if (prevTodayFocus < target && prevTodayFocus + newSession.durationSeconds >= target) {
+            setGoalJustReached(true);
+          }
+        }
+        setSessions((prev) => [newSession, ...prev]);
+      }
+
+      if (!fromBackgroundRestore) {
+        await cancelAllTimerNotifications();
+        await triggerForegroundCompletionFeedback({
+          sound: currentSettings.completionSound,
+          vibration: currentSettings.vibration,
+          notifications: currentSettings.timerNotifications,
+          sessionType: completedTimer.sessionType,
+          subjectName: subject?.name ?? null,
+        });
+      }
+
+      // Transition to next mode
+      let nextMode: SessionType = 'focus';
+      let nextCycleCount = completedTimer.completedFocusCountInCycle;
+      let shouldAutoStart = false;
+
+      if (completedTimer.sessionType === 'focus') {
+        nextCycleCount += 1;
+        const isLongBreak =
+          nextCycleCount % Math.max(1, currentSettings.longBreakInterval) === 0;
+        nextMode = isLongBreak ? 'long_break' : 'short_break';
+        shouldAutoStart = currentSettings.autoStartBreaks && !fromBackgroundRestore;
+      } else {
+        nextMode = 'focus';
+        shouldAutoStart = currentSettings.autoStartFocus && !fromBackgroundRestore;
+      }
+
+      const nextSubjectId =
+        completedTimer.subjectId ?? currentSettings.defaultSubjectId ?? null;
+      const nextDuration = getDurationForMode(nextMode, currentSettings);
+      const now = Date.now();
+
+      const nextTimer: ActiveTimerState = shouldAutoStart
+        ? {
+            sessionId: generateId('sess'),
+            sessionType: nextMode,
+            subjectId: nextSubjectId,
+            status: 'running',
+            totalDurationSeconds: nextDuration,
+            startedAtMs: now,
+            endTimeMs: now + nextDuration * 1000,
+            pausedRemainingMs: null,
+            completedFocusCountInCycle: nextCycleCount,
+          }
+        : createIdleTimer(nextMode, nextSubjectId, currentSettings, nextCycleCount);
+
+      setTimer(nextTimer);
+      setRemainingSeconds(nextDuration);
+      await saveActiveTimerState(shouldAutoStart ? nextTimer : null);
+
+      if (shouldAutoStart && currentSettings.timerNotifications && nextTimer.endTimeMs) {
+        const nextSubj = nextSubjectId
+          ? subjectsRef.current.find((s) => s.id === nextSubjectId) ?? null
+          : null;
+        await scheduleTimerNotification(
+          nextTimer.endTimeMs,
+          nextMode,
+          nextSubj?.name ?? null,
+          currentSettings.completionSound
+        );
+      }
+    },
+    []
+  );
+
+  // Initial load from SQLite
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        await setupNotificationsAsync();
+        const [loadedSubjects, loadedSessions, loadedSettings, loadedActiveTimer] =
+          await Promise.all([
+            getAllSubjects(),
+            getAllSessions(),
+            getSettings(),
+            getActiveTimerState(),
+          ]);
+
+        const todayKey = getLocalDateKey(Date.now());
+        const loadedGoal = await getDailyGoalForDate(
+          todayKey,
+          loadedSettings.dailyGoalSeconds
+        );
+
+        if (!mounted) return;
+
+        // Ensure defaultSubjectId is valid
+        const fallbackSubjectId =
+          loadedSettings.defaultSubjectId &&
+          loadedSubjects.some((s) => s.id === loadedSettings.defaultSubjectId)
+            ? loadedSettings.defaultSubjectId
+            : loadedSubjects[0]?.id ?? null;
+
+        setSubjects(loadedSubjects);
+        setSessions(loadedSessions);
+        setSettings(loadedSettings);
+        setTodayGoal(loadedGoal);
+
+        if (loadedActiveTimer) {
+          if (
+            loadedActiveTimer.status === 'running' &&
+            loadedActiveTimer.endTimeMs !== null
+          ) {
+            if (loadedActiveTimer.endTimeMs <= Date.now()) {
+              // Completed while app was closed
+              settingsRef.current = loadedSettings;
+              subjectsRef.current = loadedSubjects;
+              sessionsRef.current = loadedSessions;
+              todayGoalRef.current = loadedGoal;
+              await handleTimerCompleted(loadedActiveTimer, true);
+            } else {
+              setTimer(loadedActiveTimer);
+              setRemainingSeconds(
+                Math.max(0, Math.ceil((loadedActiveTimer.endTimeMs - Date.now()) / 1000))
+              );
+            }
+          } else {
+            setTimer(loadedActiveTimer);
+            setRemainingSeconds(computeRemainingSeconds(loadedActiveTimer));
+          }
+        } else {
+          const idle = createIdleTimer('focus', fallbackSubjectId, loadedSettings);
+          setTimer(idle);
+          setRemainingSeconds(idle.totalDurationSeconds);
+        }
+      } finally {
+        if (mounted) setIsReady(true);
+      }
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [computeRemainingSeconds, handleTimerCompleted]);
+
+  // Timestamp-based ticker
+  useEffect(() => {
+    if (timer.status !== 'running' || timer.endTimeMs === null) {
+      return;
+    }
+
+    const tick = () => {
+      const current = timerRef.current;
+      if (current.status !== 'running' || current.endTimeMs === null) return;
+      const msLeft = current.endTimeMs - Date.now();
+      if (msLeft <= 0) {
+        setRemainingSeconds(0);
+        void handleTimerCompleted(current, false);
+      } else {
+        setRemainingSeconds(Math.ceil(msLeft / 1000));
+      }
+    };
+
+    tick();
+    const interval = setInterval(tick, 250);
+    return () => clearInterval(interval);
+  }, [timer.status, timer.endTimeMs, handleTimerCompleted]);
+
+  // AppState foreground/background sync
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        const current = timerRef.current;
+        if (current.status === 'running' && current.endTimeMs !== null) {
+          const msLeft = current.endTimeMs - Date.now();
+          if (msLeft <= 0) {
+            setRemainingSeconds(0);
+            void handleTimerCompleted(current, false);
+          } else {
+            setRemainingSeconds(Math.ceil(msLeft / 1000));
+          }
+        }
+      }
+    });
+    return () => subscription.remove();
+  }, [handleTimerCompleted]);
+
+  const setSessionMode = useCallback(
+    (mode: SessionType) => {
+      if (timerRef.current.status !== 'idle') return;
+      const next = createIdleTimer(
+        mode,
+        timerRef.current.subjectId,
+        settingsRef.current,
+        timerRef.current.completedFocusCountInCycle
+      );
+      setTimer(next);
+      setRemainingSeconds(next.totalDurationSeconds);
+    },
+    []
+  );
+
+  const selectSubject = useCallback((subjectId: string | null) => {
+    setTimer((prev) => {
+      const updated = { ...prev, subjectId };
+      if (prev.status !== 'idle') {
+        void saveActiveTimerState(updated);
+      }
+      return updated;
+    });
+  }, []);
+
+  const startTimer = useCallback(async () => {
+    const current = timerRef.current;
+    if (current.status === 'running') return;
+    const now = Date.now();
+    const durationSec = getDurationForMode(current.sessionType, settingsRef.current);
+    const next: ActiveTimerState = {
+      ...current,
+      sessionId: generateId('sess'),
+      status: 'running',
+      totalDurationSeconds: durationSec,
+      startedAtMs: now,
+      endTimeMs: now + durationSec * 1000,
+      pausedRemainingMs: null,
+    };
+    setTimer(next);
+    setRemainingSeconds(durationSec);
+    await saveActiveTimerState(next);
+
+    if (settingsRef.current.timerNotifications && next.endTimeMs) {
+      await cancelAllTimerNotifications();
+      const subj = next.subjectId
+        ? subjectsRef.current.find((s) => s.id === next.subjectId) ?? null
+        : null;
+      await scheduleTimerNotification(
+        next.endTimeMs,
+        next.sessionType,
+        subj?.name ?? null,
+        settingsRef.current.completionSound
+      );
+    }
+  }, []);
+
+  const pauseTimer = useCallback(async () => {
+    const current = timerRef.current;
+    if (current.status !== 'running' || current.endTimeMs === null) return;
+    const remainingMs = Math.max(0, current.endTimeMs - Date.now());
+    const next: ActiveTimerState = {
+      ...current,
+      status: 'paused',
+      endTimeMs: null,
+      pausedRemainingMs: remainingMs,
+    };
+    setTimer(next);
+    setRemainingSeconds(Math.ceil(remainingMs / 1000));
+    await saveActiveTimerState(next);
+    await cancelAllTimerNotifications();
+  }, []);
+
+  const resumeTimer = useCallback(async () => {
+    const current = timerRef.current;
+    if (current.status !== 'paused' || current.pausedRemainingMs === null) return;
+    const now = Date.now();
+    const next: ActiveTimerState = {
+      ...current,
+      status: 'running',
+      endTimeMs: now + current.pausedRemainingMs,
+      pausedRemainingMs: null,
+    };
+    setTimer(next);
+    setRemainingSeconds(Math.ceil((next.endTimeMs! - now) / 1000));
+    await saveActiveTimerState(next);
+
+    if (settingsRef.current.timerNotifications && next.endTimeMs) {
+      await cancelAllTimerNotifications();
+      const subj = next.subjectId
+        ? subjectsRef.current.find((s) => s.id === next.subjectId) ?? null
+        : null;
+      await scheduleTimerNotification(
+        next.endTimeMs,
+        next.sessionType,
+        subj?.name ?? null,
+        settingsRef.current.completionSound
+      );
+    }
+  }, []);
+
+  const stopTimer = useCallback(async () => {
+    const current = timerRef.current;
+    if (current.status === 'idle') return;
+    await cancelAllTimerNotifications();
+
+    const remainingMs =
+      current.status === 'running' && current.endTimeMs !== null
+        ? Math.max(0, current.endTimeMs - Date.now())
+        : current.pausedRemainingMs ?? current.totalDurationSeconds * 1000;
+
+    const elapsedSeconds = Math.max(
+      0,
+      Math.round(current.totalDurationSeconds - remainingMs / 1000)
+    );
+
+    // Record as interrupted (never as completed) if meaningful elapsed time (>= 10s)
+    if (elapsedSeconds >= 10 && current.startedAtMs !== null) {
+      const subj = current.subjectId
+        ? subjectsRef.current.find((s) => s.id === current.subjectId) ?? null
+        : null;
+      const interruptedSession: StudySession = {
+        id: current.sessionId,
+        subjectId: subj?.id ?? current.subjectId,
+        subjectNameSnapshot: subj?.name ?? null,
+        subjectColorSnapshot: subj?.color ?? null,
+        startTime: current.startedAtMs,
+        endTime: Date.now(),
+        durationSeconds: elapsedSeconds,
+        sessionType: current.sessionType,
+        status: 'interrupted',
+      };
+      const inserted = await insertSessionIfNotExists(interruptedSession);
+      if (inserted) {
+        setSessions((prev) => [interruptedSession, ...prev]);
+      }
+    }
+
+    const idle = createIdleTimer(
+      current.sessionType,
+      current.subjectId,
+      settingsRef.current,
+      current.completedFocusCountInCycle
+    );
+    setTimer(idle);
+    setRemainingSeconds(idle.totalDurationSeconds);
+    await saveActiveTimerState(null);
+  }, []);
+
+  const resetTimer = useCallback(async () => {
+    const current = timerRef.current;
+    await cancelAllTimerNotifications();
+    const idle = createIdleTimer(
+      current.sessionType,
+      current.subjectId,
+      settingsRef.current,
+      current.completedFocusCountInCycle
+    );
+    setTimer(idle);
+    setRemainingSeconds(idle.totalDurationSeconds);
+    await saveActiveTimerState(null);
+  }, []);
+
+  const skipBreak = useCallback(async () => {
+    const current = timerRef.current;
+    if (current.sessionType === 'focus') return;
+    await cancelAllTimerNotifications();
+    const idle = createIdleTimer(
+      'focus',
+      current.subjectId,
+      settingsRef.current,
+      current.completedFocusCountInCycle
+    );
+    setTimer(idle);
+    setRemainingSeconds(idle.totalDurationSeconds);
+    await saveActiveTimerState(null);
+  }, []);
+
+  // --- CRUD ---
+
+  const addSubject = useCallback(async (name: string, color: string): Promise<Subject> => {
+    const created = await createSubject(name, color);
+    setSubjects((prev) => [...prev, created]);
+    return created;
+  }, []);
+
+  const editSubject = useCallback(async (id: string, name: string, color: string) => {
+    await updateSubject(id, name, color);
+    const trimmed = name.trim();
+    setSubjects((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, name: trimmed, color } : s))
+    );
+    setSessions((prev) =>
+      prev.map((sess) =>
+        sess.subjectId === id
+          ? { ...sess, subjectNameSnapshot: trimmed, subjectColorSnapshot: color }
+          : sess
+      )
+    );
+  }, []);
+
+  const removeSubject = useCallback(async (id: string) => {
+    await deleteSubject(id);
+    setSubjects((prev) => {
+      const remaining = prev.filter((s) => s.id !== id);
+      if (timerRef.current.subjectId === id) {
+        setTimer((t) => ({ ...t, subjectId: remaining[0]?.id ?? null }));
+      }
+      return remaining;
+    });
+  }, []);
+
+  const removeSession = useCallback(async (id: string) => {
+    await deleteSessionById(id);
+    setSessions((prev) => prev.filter((s) => s.id !== id));
+  }, []);
+
+  const updateAppSettings = useCallback(async (partial: Partial<AppSettings>) => {
+    const updated: AppSettings = { ...settingsRef.current, ...partial };
+    setSettings(updated);
+    await saveSettings(updated);
+
+    if (partial.dailyGoalSeconds !== undefined) {
+      const todayKey = getLocalDateKey(Date.now());
+      const goal = await upsertDailyGoal(todayKey, partial.dailyGoalSeconds);
+      setTodayGoal(goal);
+    }
+
+    // If timer is idle and duration changed, update displayed duration
+    if (timerRef.current.status === 'idle') {
+      const newDuration = getDurationForMode(timerRef.current.sessionType, updated);
+      setTimer((prev) => ({ ...prev, totalDurationSeconds: newDuration }));
+      setRemainingSeconds(newDuration);
+    }
+  }, []);
+
+  const updateTodayGoal = useCallback(async (targetSeconds: number) => {
+    const todayKey = getLocalDateKey(Date.now());
+    const goal = await upsertDailyGoal(todayKey, targetSeconds);
+    setTodayGoal(goal);
+    const updated = { ...settingsRef.current, dailyGoalSeconds: targetSeconds };
+    setSettings(updated);
+    await saveSettings(updated);
+  }, []);
+
+  const restoreFromBackup = useCallback(async (payload: BackupPayload) => {
+    await cancelAllTimerNotifications();
+    await restoreDatabaseBackup(payload);
+    const [loadedSubjects, loadedSessions, loadedSettings] = await Promise.all([
+      getAllSubjects(),
+      getAllSessions(),
+      getSettings(),
+    ]);
+    const todayKey = getLocalDateKey(Date.now());
+    const loadedGoal = await getDailyGoalForDate(
+      todayKey,
+      loadedSettings.dailyGoalSeconds
+    );
+    setSubjects(loadedSubjects);
+    setSessions(loadedSessions);
+    setSettings(loadedSettings);
+    setTodayGoal(loadedGoal);
+    const idle = createIdleTimer('focus', loadedSubjects[0]?.id ?? null, loadedSettings);
+    setTimer(idle);
+    setRemainingSeconds(idle.totalDurationSeconds);
+    await saveActiveTimerState(null);
+  }, []);
+
+  const wipeAllData = useCallback(async () => {
+    await cancelAllTimerNotifications();
+    await clearAllData();
+    setSessions([]);
+    const todayKey = getLocalDateKey(Date.now());
+    const goal = await getDailyGoalForDate(todayKey, settingsRef.current.dailyGoalSeconds);
+    setTodayGoal(goal);
+    const idle = createIdleTimer(
+      'focus',
+      timerRef.current.subjectId,
+      settingsRef.current,
+      0
+    );
+    setTimer(idle);
+    setRemainingSeconds(idle.totalDurationSeconds);
+  }, []);
+
+  const selectedSubject = useMemo(
+    () => subjects.find((s) => s.id === timer.subjectId) ?? null,
+    [subjects, timer.subjectId]
+  );
+
+  const dismissGoalCelebration = useCallback(() => setGoalJustReached(false), []);
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      isReady,
+      subjects,
+      sessions,
+      settings,
+      todayGoal,
+      timer,
+      remainingSeconds,
+      selectedSubject,
+      goalJustReached,
+      dismissGoalCelebration,
+      setSessionMode,
+      selectSubject,
+      startTimer,
+      pauseTimer,
+      resumeTimer,
+      stopTimer,
+      resetTimer,
+      skipBreak,
+      addSubject,
+      editSubject,
+      removeSubject,
+      removeSession,
+      updateAppSettings,
+      updateTodayGoal,
+      restoreFromBackup,
+      wipeAllData,
+    }),
+    [
+      isReady,
+      subjects,
+      sessions,
+      settings,
+      todayGoal,
+      timer,
+      remainingSeconds,
+      selectedSubject,
+      goalJustReached,
+      dismissGoalCelebration,
+      setSessionMode,
+      selectSubject,
+      startTimer,
+      pauseTimer,
+      resumeTimer,
+      stopTimer,
+      resetTimer,
+      skipBreak,
+      addSubject,
+      editSubject,
+      removeSubject,
+      removeSession,
+      updateAppSettings,
+      updateTodayGoal,
+      restoreFromBackup,
+      wipeAllData,
+    ]
+  );
+
+  return (
+    <AppContext.Provider value={value}>
+      <ThemeProvider themeMode={settings.themeMode} accentColor={settings.accentColor}>
+        {children}
+      </ThemeProvider>
+    </AppContext.Provider>
+  );
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp must be used inside AppProvider');
+  }
+  return ctx;
+}
