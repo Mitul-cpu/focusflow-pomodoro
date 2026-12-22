@@ -8,7 +8,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Clock, Search, X } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { ArrowLeft, Clock, Search, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SessionDetailModal } from '@/components/SessionDetailModal';
 import { useApp } from '@/context/AppContext';
@@ -32,6 +33,7 @@ const DATE_FILTERS: Array<{ key: DateFilter; label: string }> = [
 ];
 
 export default function HistoryScreen() {
+  const router = useRouter();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { sessions, subjects, removeSession } = useApp();
@@ -158,7 +160,24 @@ export default function HistoryScreen() {
       ]}
     >
       <View style={styles.header}>
-        <Text style={[styles.title, { color: colors.textPrimary }]}>History</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Pressable
+            onPress={() => router.back()}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor: colors.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <ArrowLeft size={18} color={colors.textPrimary} />
+          </Pressable>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>History</Text>
+        </View>
         <Text style={[styles.countText, { color: colors.textSecondary }]}>
           {filteredSessions.length}{' '}
           {filteredSessions.length === 1 ? 'record' : 'records'}

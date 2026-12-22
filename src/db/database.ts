@@ -13,7 +13,7 @@ const DB_NAME = 'focusflow.db';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   themeMode: 'dark',
-  accentColor: '#8995FF',
+  accentColor: '#2F9E7D',
   focusDurationMinutes: 25,
   shortBreakMinutes: 5,
   longBreakMinutes: 15,
@@ -29,13 +29,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 const DEFAULT_SUBJECTS: Array<{ name: string; color: string }> = [
-  { name: 'Chemistry', color: '#8995FF' },
-  { name: 'Environmental Science', color: '#7FE0B0' },
+  { name: 'GS1', color: '#4EE1B5' },
+  { name: 'Chemistry', color: '#4CB0C4' },
+  { name: 'Environmental Science', color: '#2F9E7D' },
   { name: 'Geography', color: '#67B8E3' },
   { name: 'Polity', color: '#E5A96C' },
   { name: 'Sociology', color: '#B594F9' },
   { name: 'Mathematics', color: '#E0829D' },
-  { name: 'General Studies', color: '#9299A5' },
 ];
 
 let dbInstance: SQLite.SQLiteDatabase | null = null;

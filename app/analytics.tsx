@@ -8,7 +8,8 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { Sparkles, X } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { ArrowLeft, Sparkles, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusBarChart } from '@/components/AnalyticsCharts';
 import { useApp } from '@/context/AppContext';
@@ -37,6 +38,7 @@ const TIMEFRAMES: Array<{ key: Timeframe; label: string }> = [
 ];
 
 export default function AnalyticsScreen() {
+  const router = useRouter();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -91,7 +93,22 @@ export default function AnalyticsScreen() {
         { backgroundColor: colors.background, paddingTop: insets.top },
       ]}
     >
-      <View style={styles.headerRow}>
+      <View style={[styles.headerRow, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+        <Pressable
+          onPress={() => router.back()}
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: 18,
+            backgroundColor: colors.card,
+            borderWidth: 1,
+            borderColor: colors.border,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <ArrowLeft size={18} color={colors.textPrimary} />
+        </Pressable>
         <Text style={[styles.screenTitle, { color: colors.textPrimary }]}>
           Analytics
         </Text>

@@ -12,7 +12,9 @@ import {
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { useRouter } from 'expo-router';
 import {
+  ArrowLeft,
   ChevronRight,
   Download,
   Minus,
@@ -44,6 +46,7 @@ const THEME_MODES: Array<{ key: ThemeMode; label: string }> = [
 ];
 
 export default function SettingsScreen() {
+  const router = useRouter();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const {
@@ -258,7 +261,24 @@ export default function SettingsScreen() {
       ]}
     >
       <View style={styles.header}>
-        <Text style={[styles.title, { color: colors.textPrimary }]}>Settings</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Pressable
+            onPress={() => router.back()}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor: colors.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <ArrowLeft size={18} color={colors.textPrimary} />
+          </Pressable>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>Settings</Text>
+        </View>
         {statusMessage ? (
           <Text style={[styles.toastText, { color: colors.success }]}>
             {statusMessage}
