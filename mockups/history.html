@@ -3,153 +3,317 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FocusFlow — History</title>
+  <title>FocusFlow — Session History</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0F2A27;
+      --surface: #153632;
+      --text: #F5FAFA;
+      --text-secondary: rgba(245, 250, 250, 0.65);
+      --divider: rgba(245, 250, 250, 0.08);
+      --mint: #4EE1B5;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
-      background: linear-gradient(155deg, #0B1F1E 0%, #0F2C2A 55%, #133A36 100%);
-      color: #F5FAFA;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
       min-height: 100dvh;
       display: flex;
       justify-content: center;
     }
-    .ambient { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
-    .orb { position: absolute; border-radius: 50%; filter: blur(95px); }
-    .orb-1 { width: 320px; height: 320px; background: rgba(76, 176, 196, 0.3); top: -40px; right: -80px; }
-    .orb-2 { width: 360px; height: 360px; background: rgba(47, 158, 125, 0.34); bottom: 5%; left: -80px; }
-
-    .phone { position: relative; z-index: 1; width: 100%; max-width: 430px; padding: 20px 20px 40px; }
-    .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-    .header-left { display: flex; align-items: center; gap: 12px; }
-    .back-btn {
-      width: 36px; height: 36px; border-radius: 50%;
-      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16);
-      color: #FFFFFF; display: flex; align-items: center; justify-content: center; text-decoration: none;
+    .phone {
+      width: 100%;
+      max-width: 390px;
+      padding: 16px 20px 40px;
     }
-    h1 { font-size: 22px; font-weight: 600; }
-    .count { font-size: 13px; color: rgba(245,250,250,0.6); }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .back-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 22px;
+      background: var(--surface);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      font-size: 18px;
+    }
+    h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.3px; }
+    .count { font-size: 13px; color: var(--text-secondary); }
 
     .search-box {
       width: 100%;
-      background: rgba(255,255,255,0.07);
-      border: 1px solid rgba(255,255,255,0.15);
-      border-radius: 12px;
-      padding: 11px 14px;
-      color: #FFFFFF;
+      min-height: 44px;
+      background: var(--surface);
+      border: none;
+      border-radius: 10px;
+      padding: 0 14px;
+      color: var(--text);
       font-size: 14px;
       outline: none;
       margin-bottom: 12px;
     }
-    .search-box::placeholder { color: rgba(245,250,250,0.42); }
+    .search-box::placeholder { color: var(--text-secondary); }
 
-    .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; }
+    .chips-row {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      scrollbar-width: none;
+    }
+    .chips-row::-webkit-scrollbar { display: none; }
     .chip {
-      padding: 6px 12px;
+      min-height: 44px;
+      padding: 0 14px;
+      border: none;
       border-radius: 9999px;
-      background: rgba(255,255,255,0.06);
-      border: 1px solid rgba(255,255,255,0.14);
-      color: rgba(245,250,250,0.7);
-      font-size: 12px;
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-size: 13px;
       font-weight: 500;
       white-space: nowrap;
       cursor: pointer;
     }
     .chip.active {
-      background: rgba(78, 225, 181, 0.16);
-      border-color: rgba(78, 225, 181, 0.5);
-      color: #FFFFFF;
+      background: var(--mint);
+      color: #0F2A27;
+      font-weight: 600;
     }
 
-    .card {
-      background: rgba(255,255,255,0.07);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(255,255,255,0.15);
-      border-radius: 14px;
-      padding: 14px;
-      margin-bottom: 10px;
+    .list-card {
+      margin-top: 8px;
+      background: var(--surface);
+      border-radius: 12px;
+      overflow: hidden;
     }
-    .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-    .subj { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; }
-    .badge { padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 500; }
-    .badge-ok { background: rgba(78, 225, 181, 0.16); color: #4EE1B5; }
-    .badge-warn { background: rgba(255, 204, 112, 0.16); color: #FFCC70; }
-    .card-bottom { display: flex; justify-content: space-between; font-size: 12px; color: rgba(245,250,250,0.62); }
-    .dur { color: #FFFFFF; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .session-row {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--divider);
+    }
+    .session-row:last-child { border-bottom: none; }
+    .row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .tag-name { font-size: 15px; font-weight: 600; }
+    .status-label { font-size: 12px; font-weight: 500; }
+    .status-completed { color: var(--mint); }
+    .status-stopped { color: var(--text-secondary); }
+    .row-bottom {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    .duration {
+      color: var(--text);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .empty-state {
+      padding: 40px 20px;
+      text-align: center;
+    }
+    .empty-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .empty-desc {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 16px;
+    }
+    .clear-filters-btn {
+      min-height: 44px;
+      padding: 0 20px;
+      border: none;
+      border-radius: 9999px;
+      background: var(--mint);
+      color: #0F2A27;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
-  <div class="ambient"><div class="orb orb-1"></div><div class="orb orb-2"></div></div>
-
   <main class="phone">
     <header class="header">
       <div class="header-left">
-        <a class="back-btn" href="focus.html">&larr;</a>
-        <h1>History</h1>
+        <a class="back-btn" href="focus.html" aria-label="Back to Focus">&larr;</a>
+        <h1>Session History</h1>
       </div>
-      <span class="count">4 records</span>
+      <span class="count" id="recordCount">0 records</span>
     </header>
 
-    <input class="search-box" id="searchInput" placeholder="Search subject, status, date..." />
+    <input class="search-box" id="searchInput" type="search" placeholder="Search tag, status, or date" />
 
-    <div class="chips">
-      <button class="chip active">All</button>
-      <button class="chip">Today</button>
-      <button class="chip">7 Days</button>
-      <button class="chip">GS1</button>
-      <button class="chip">Chemistry</button>
+    <div class="chips-row" id="dateChips">
+      <button class="chip active" data-date="all">All</button>
+      <button class="chip" data-date="today">Today</button>
+      <button class="chip" data-date="7d">7 Days</button>
     </div>
 
-    <div id="list">
-      <div class="card" data-text="gs1 today completed">
-        <div class="card-top">
-          <span class="subj"><span class="dot" style="background:#4EE1B5"></span>GS1</span>
-          <span class="badge badge-ok">Completed</span>
-        </div>
-        <div class="card-bottom"><span>Today &middot; 09:00 &ndash; 09:25</span><span class="dur">25m</span></div>
-      </div>
+    <div class="chips-row" id="subjectChips"></div>
 
-      <div class="card" data-text="chemistry today completed">
-        <div class="card-top">
-          <span class="subj"><span class="dot" style="background:#4CB0C4"></span>Chemistry</span>
-          <span class="badge badge-ok">Completed</span>
-        </div>
-        <div class="card-bottom"><span>Today &middot; 08:15 &ndash; 08:45</span><span class="dur">30m</span></div>
-      </div>
-
-      <div class="card" data-text="polity yesterday interrupted">
-        <div class="card-top">
-          <span class="subj"><span class="dot" style="background:#E5A96C"></span>Polity</span>
-          <span class="badge badge-warn">Interrupted</span>
-        </div>
-        <div class="card-bottom"><span>Yesterday &middot; 20:10 &ndash; 20:22</span><span class="dur">12m</span></div>
-      </div>
-
-      <div class="card" data-text="gs1 yesterday completed">
-        <div class="card-top">
-          <span class="subj"><span class="dot" style="background:#4EE1B5"></span>GS1</span>
-          <span class="badge badge-ok">Completed</span>
-        </div>
-        <div class="card-bottom"><span>Yesterday &middot; 18:00 &ndash; 18:50</span><span class="dur">50m</span></div>
-      </div>
-    </div>
+    <div class="list-card" id="listContainer"></div>
   </main>
 
+  <script src="app.js"></script>
   <script>
-    document.querySelectorAll('.chip').forEach((c) => {
-      c.addEventListener('click', () => {
-        document.querySelectorAll('.chip').forEach((x) => x.classList.remove('active'));
-        c.classList.add('active');
+    let dateFilter = 'all';
+    let subjectFilter = 'all';
+    let searchQuery = '';
+
+    const searchInput = document.getElementById('searchInput');
+    const dateChips = document.getElementById('dateChips');
+    const subjectChips = document.getElementById('subjectChips');
+    const listContainer = document.getElementById('listContainer');
+    const recordCount = document.getElementById('recordCount');
+
+    function startOfDay(ms) {
+      const d = new Date(ms);
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    }
+
+    function formatDateLabel(ms) {
+      const todayStart = startOfDay(Date.now());
+      const yestStart = todayStart - 24 * 3600 * 1000;
+      if (ms >= todayStart) return 'Today';
+      if (ms >= yestStart) return 'Yesterday';
+      return new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
+    }
+
+    function formatTime(ms) {
+      return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function renderSubjectChips(tags) {
+      const chips = ['all', ...tags];
+      subjectChips.innerHTML = chips
+        .map((t) => {
+          const active = subjectFilter === t;
+          const label = t === 'all' ? 'All tags' : t;
+          return `<button class="chip ${active ? 'active' : ''}" data-subj="${t}">${label}</button>`;
+        })
+        .join('');
+    }
+
+    function renderList() {
+      const state = FocusStore.loadState();
+      renderSubjectChips(state.tags);
+
+      const now = Date.now();
+      const todayStart = startOfDay(now);
+      const sevenDaysStart = todayStart - 6 * 24 * 3600 * 1000;
+      const q = searchQuery.trim().toLowerCase();
+
+      const filtered = state.sessions.filter((s) => {
+        if (dateFilter === 'today' && s.startTime < todayStart) return false;
+        if (dateFilter === '7d' && s.startTime < sevenDaysStart) return false;
+        if (subjectFilter !== 'all' && s.tag !== subjectFilter) return false;
+        if (q) {
+          const hay = [
+            s.tag || 'Untagged',
+            s.status,
+            formatDateLabel(s.startTime),
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
       });
+
+      recordCount.textContent = filtered.length + (filtered.length === 1 ? ' record' : ' records');
+
+      if (filtered.length === 0) {
+        const hasFilters = dateFilter !== 'all' || subjectFilter !== 'all' || q.length > 0;
+        listContainer.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-title">${hasFilters ? 'No matching sessions' : 'No sessions yet'}</div>
+            <div class="empty-desc">${
+              hasFilters
+                ? 'Try changing your date, tag, or search filters.'
+                : 'Start a focus session to record your study history.'
+            }</div>
+            ${hasFilters ? '<button class="clear-filters-btn" id="clearFiltersBtn">Clear filters</button>' : ''}
+          </div>
+        `;
+        const clearBtn = document.getElementById('clearFiltersBtn');
+        if (clearBtn) {
+          clearBtn.addEventListener('click', () => {
+            dateFilter = 'all';
+            subjectFilter = 'all';
+            searchQuery = '';
+            searchInput.value = '';
+            document.querySelectorAll('#dateChips .chip').forEach((c) => c.classList.toggle('active', c.dataset.date === 'all'));
+            renderList();
+          });
+        }
+        return;
+      }
+
+      listContainer.innerHTML = filtered
+        .map((s) => {
+          const isCompleted = s.status === 'completed';
+          return `
+            <div class="session-row">
+              <div class="row-top">
+                <span class="tag-name">${s.tag || 'Untagged'}</span>
+                <span class="status-label ${isCompleted ? 'status-completed' : 'status-stopped'}">${
+                  isCompleted ? 'Completed' : 'Stopped'
+                }</span>
+              </div>
+              <div class="row-bottom">
+                <span>${formatDateLabel(s.startTime)} &middot; ${formatTime(s.startTime)} &ndash; ${formatTime(s.endTime)}</span>
+                <span class="duration">${FocusStore.formatDuration(s.durationSec)}</span>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    dateChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('.chip');
+      if (!btn) return;
+      dateFilter = btn.dataset.date;
+      document.querySelectorAll('#dateChips .chip').forEach((c) => c.classList.toggle('active', c === btn));
+      renderList();
     });
-    document.getElementById('searchInput').addEventListener('input', (e) => {
-      const q = e.target.value.trim().toLowerCase();
-      document.querySelectorAll('#list .card').forEach((card) => {
-        card.style.display = card.dataset.text.includes(q) ? 'block' : 'none';
-      });
+
+    subjectChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('.chip');
+      if (!btn) return;
+      subjectFilter = btn.dataset.subj;
+      renderList();
     });
+
+    searchInput.addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      renderList();
+    });
+
+    setInterval(renderList, 2000);
+    renderList();
   </script>
 </body>
 </html>

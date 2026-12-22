@@ -5,97 +5,355 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FocusFlow — Settings</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0F2A27;
+      --surface: #153632;
+      --surface-elevated: #1A423D;
+      --text: #F5FAFA;
+      --text-secondary: rgba(245, 250, 250, 0.65);
+      --divider: rgba(245, 250, 250, 0.08);
+      --mint: #4EE1B5;
+      --danger: #FF8A8A;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
-      background: linear-gradient(155deg, #0B1F1E 0%, #0F2C2A 55%, #133A36 100%);
-      color: #F5FAFA;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
       min-height: 100dvh;
       display: flex;
       justify-content: center;
     }
-    .ambient { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
-    .orb { position: absolute; border-radius: 50%; filter: blur(95px); }
-    .orb-1 { width: 320px; height: 320px; background: rgba(47, 158, 125, 0.36); top: -50px; left: -60px; }
-    .orb-2 { width: 360px; height: 360px; background: rgba(76, 176, 196, 0.28); bottom: 10%; right: -90px; }
-
-    .phone { position: relative; z-index: 1; width: 100%; max-width: 430px; padding: 20px 20px 40px; }
-    .header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-    .back-btn {
-      width: 36px; height: 36px; border-radius: 50%;
-      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16);
-      color: #FFFFFF; display: flex; align-items: center; justify-content: center; text-decoration: none;
+    .phone {
+      width: 100%;
+      max-width: 390px;
+      padding: 16px 20px 40px;
     }
-    h1 { font-size: 22px; font-weight: 600; }
-
-    .section-title {
-      font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px;
-      color: rgba(245,250,250,0.56); margin: 16px 0 8px;
-    }
-    .glass-card {
-      background: rgba(255,255,255,0.07);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(255,255,255,0.15);
-      border-radius: 14px;
-      overflow: hidden;
-    }
-    .row {
+    .header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 13px 16px;
-      border-bottom: 1px solid rgba(255,255,255,0.08);
+      margin-bottom: 20px;
+    }
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .back-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 22px;
+      background: var(--surface);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      font-size: 18px;
+    }
+    h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.3px; }
+    .status-note { font-size: 13px; color: var(--mint); }
+
+    .section-heading {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 20px 0 10px;
+    }
+    .card {
+      background: var(--surface);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .row {
+      min-height: 52px;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--divider);
       font-size: 14px;
     }
     .row:last-child { border-bottom: none; }
-    .val { color: rgba(245,250,250,0.68); font-weight: 500; }
-    .toggle {
-      width: 44px; height: 26px; border-radius: 9999px;
-      background: rgba(255,255,255,0.18); position: relative; cursor: pointer;
+
+    .stepper {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .step-btn {
+      width: 44px;
+      height: 44px;
+      border: none;
+      border-radius: 10px;
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .step-btn:disabled { opacity: 0.35; cursor: default; }
+    .step-val {
+      min-width: 46px;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .toggle-btn {
+      width: 50px;
+      height: 44px;
+      border: none;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      cursor: pointer;
+    }
+    .toggle-track {
+      width: 44px;
+      height: 26px;
+      border-radius: 9999px;
+      background: rgba(245, 250, 250, 0.2);
+      position: relative;
       transition: background 180ms ease;
     }
-    .toggle.on { background: #2F9E7D; }
-    .knob {
-      width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF;
-      position: absolute; top: 3px; left: 3px; transition: transform 180ms ease;
+    .toggle-btn.on .toggle-track { background: var(--mint); }
+    .toggle-knob {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      transition: transform 180ms ease;
     }
-    .toggle.on .knob { transform: translateX(18px); }
-    .danger { color: #FF7B7B; }
+    .toggle-btn.on .toggle-knob { transform: translateX(18px); }
+
+    .danger-btn {
+      width: 100%;
+      min-height: 48px;
+      border: none;
+      background: transparent;
+      color: var(--danger);
+      font-size: 14px;
+      font-weight: 500;
+      text-align: left;
+      padding: 0 16px;
+      cursor: pointer;
+    }
+
+    /* In-page confirmation dialog */
+    .dialog-scrim {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 40;
+    }
+    .dialog-scrim.open { display: flex; }
+    .dialog {
+      width: 290px;
+      background: var(--surface);
+      border-radius: 16px;
+      padding: 20px;
+    }
+    .dialog-title { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
+    .dialog-msg { font-size: 14px; color: var(--text-secondary); line-height: 1.45; margin-bottom: 18px; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; }
+    .dialog-btn {
+      min-height: 44px;
+      padding: 0 18px;
+      border: none;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-cancel { background: var(--surface-elevated); color: var(--text); }
+    .btn-confirm { background: var(--danger); color: #0F2A27; }
   </style>
 </head>
 <body>
-  <div class="ambient"><div class="orb orb-1"></div><div class="orb orb-2"></div></div>
-
   <main class="phone">
     <header class="header">
-      <a class="back-btn" href="focus.html">&larr;</a>
-      <h1>Settings</h1>
+      <div class="header-left">
+        <a class="back-btn" href="focus.html" aria-label="Back to Focus">&larr;</a>
+        <h1>Settings</h1>
+      </div>
+      <span class="status-note" id="statusNote"></span>
     </header>
 
-    <div class="section-title">Timer</div>
-    <div class="glass-card">
-      <div class="row"><span>Focus duration</span><span class="val">25m</span></div>
-      <div class="row"><span>Short break</span><span class="val">5m</span></div>
-      <div class="row"><span>Long break</span><span class="val">15m</span></div>
-      <div class="row"><span>Auto-start breaks</span><div class="toggle" onclick="this.classList.toggle('on')"><div class="knob"></div></div></div>
-      <div class="row"><span>Auto-start focus</span><div class="toggle" onclick="this.classList.toggle('on')"><div class="knob"></div></div></div>
+    <h2 class="section-heading">Timer durations</h2>
+    <div class="card">
+      <div class="row">
+        <span>Focus duration</span>
+        <div class="stepper">
+          <button class="step-btn" id="focusMinus" aria-label="Decrease focus duration">&minus;</button>
+          <span class="step-val" id="focusVal">25m</span>
+          <button class="step-btn" id="focusPlus" aria-label="Increase focus duration">+</button>
+        </div>
+      </div>
+      <div class="row">
+        <span>Short break</span>
+        <div class="stepper">
+          <button class="step-btn" id="shortMinus" aria-label="Decrease short break">&minus;</button>
+          <span class="step-val" id="shortVal">5m</span>
+          <button class="step-btn" id="shortPlus" aria-label="Increase short break">+</button>
+        </div>
+      </div>
+      <div class="row">
+        <span>Long break</span>
+        <div class="stepper">
+          <button class="step-btn" id="longMinus" aria-label="Decrease long break">&minus;</button>
+          <span class="step-val" id="longVal">15m</span>
+          <button class="step-btn" id="longPlus" aria-label="Increase long break">+</button>
+        </div>
+      </div>
     </div>
 
-    <div class="section-title">Notifications</div>
-    <div class="glass-card">
-      <div class="row"><span>Completion sound</span><div class="toggle on" onclick="this.classList.toggle('on')"><div class="knob"></div></div></div>
-      <div class="row"><span>Vibration</span><div class="toggle on" onclick="this.classList.toggle('on')"><div class="knob"></div></div></div>
-      <div class="row"><span>Timer notifications</span><div class="toggle on" onclick="this.classList.toggle('on')"><div class="knob"></div></div></div>
+    <h2 class="section-heading">Automation &amp; alerts</h2>
+    <div class="card">
+      <div class="row">
+        <span>Auto-start breaks</span>
+        <button class="toggle-btn" data-key="autoStartBreaks" aria-label="Toggle auto-start breaks">
+          <span class="toggle-track"><span class="toggle-knob"></span></span>
+        </button>
+      </div>
+      <div class="row">
+        <span>Auto-start focus</span>
+        <button class="toggle-btn" data-key="autoStartFocus" aria-label="Toggle auto-start focus">
+          <span class="toggle-track"><span class="toggle-knob"></span></span>
+        </button>
+      </div>
+      <div class="row">
+        <span>Completion sound</span>
+        <button class="toggle-btn" data-key="completionSound" aria-label="Toggle completion sound">
+          <span class="toggle-track"><span class="toggle-knob"></span></span>
+        </button>
+      </div>
+      <div class="row">
+        <span>Vibration</span>
+        <button class="toggle-btn" data-key="vibration" aria-label="Toggle vibration">
+          <span class="toggle-track"><span class="toggle-knob"></span></span>
+        </button>
+      </div>
+      <div class="row">
+        <span>Timer notifications</span>
+        <button class="toggle-btn" data-key="timerNotifications" aria-label="Toggle timer notifications">
+          <span class="toggle-track"><span class="toggle-knob"></span></span>
+        </button>
+      </div>
     </div>
 
-    <div class="section-title">Data Management</div>
-    <div class="glass-card">
-      <div class="row"><span>Export study history (CSV)</span><span class="val">&darr;</span></div>
-      <div class="row"><span>Export analytics data (JSON)</span><span class="val">&darr;</span></div>
-      <div class="row"><span>Backup local database</span><span class="val">&darr;</span></div>
-      <div class="row"><span class="danger">Clear all session data</span></div>
+    <h2 class="section-heading">Data</h2>
+    <div class="card">
+      <button class="danger-btn" id="clearDataBtn">Clear all session data</button>
     </div>
   </main>
+
+  <!-- In-page Confirmation Dialog -->
+  <div class="dialog-scrim" id="confirmScrim">
+    <div class="dialog" role="dialog" aria-modal="true">
+      <div class="dialog-title">Clear all session data?</div>
+      <p class="dialog-msg">This removes all recorded study sessions from History and Analytics. Your settings and tags stay intact.</p>
+      <div class="dialog-actions">
+        <button class="dialog-btn btn-cancel" id="cancelClearBtn">Cancel</button>
+        <button class="dialog-btn btn-confirm" id="confirmClearBtn">Clear data</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    let state = FocusStore.loadState();
+
+    const focusVal = document.getElementById('focusVal');
+    const shortVal = document.getElementById('shortVal');
+    const longVal = document.getElementById('longVal');
+    const statusNote = document.getElementById('statusNote');
+    const confirmScrim = document.getElementById('confirmScrim');
+
+    function showNote(msg) {
+      statusNote.textContent = msg;
+      setTimeout(() => { statusNote.textContent = ''; }, 2500);
+    }
+
+    function render() {
+      const s = state.settings;
+      focusVal.textContent = s.focusMinutes + 'm';
+      shortVal.textContent = s.shortBreakMinutes + 'm';
+      longVal.textContent = s.longBreakMinutes + 'm';
+
+      document.getElementById('focusMinus').disabled = s.focusMinutes <= 5;
+      document.getElementById('focusPlus').disabled = s.focusMinutes >= 120;
+      document.getElementById('shortMinus').disabled = s.shortBreakMinutes <= 1;
+      document.getElementById('shortPlus').disabled = s.shortBreakMinutes >= 30;
+      document.getElementById('longMinus').disabled = s.longBreakMinutes <= 5;
+      document.getElementById('longPlus').disabled = s.longBreakMinutes >= 60;
+
+      document.querySelectorAll('.toggle-btn').forEach((btn) => {
+        const key = btn.dataset.key;
+        btn.classList.toggle('on', Boolean(s[key]));
+      });
+    }
+
+    function updateDuration(key, delta, min, max) {
+      state = FocusStore.loadState();
+      const next = Math.max(min, Math.min(max, state.settings[key] + delta));
+      state.settings[key] = next;
+      if (key === 'focusMinutes' && state.timer.status === 'idle') {
+        state.timer.durationSec = next * 60;
+      }
+      FocusStore.saveState(state);
+      render();
+    }
+
+    document.getElementById('focusMinus').addEventListener('click', () => updateDuration('focusMinutes', -5, 5, 120));
+    document.getElementById('focusPlus').addEventListener('click', () => updateDuration('focusMinutes', 5, 5, 120));
+    document.getElementById('shortMinus').addEventListener('click', () => updateDuration('shortBreakMinutes', -1, 1, 30));
+    document.getElementById('shortPlus').addEventListener('click', () => updateDuration('shortBreakMinutes', 1, 1, 30));
+    document.getElementById('longMinus').addEventListener('click', () => updateDuration('longBreakMinutes', -5, 5, 60));
+    document.getElementById('longPlus').addEventListener('click', () => updateDuration('longBreakMinutes', 5, 5, 60));
+
+    document.querySelectorAll('.toggle-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state = FocusStore.loadState();
+        const key = btn.dataset.key;
+        state.settings[key] = !state.settings[key];
+        FocusStore.saveState(state);
+        render();
+      });
+    });
+
+    document.getElementById('clearDataBtn').addEventListener('click', () => {
+      confirmScrim.classList.add('open');
+    });
+    document.getElementById('cancelClearBtn').addEventListener('click', () => {
+      confirmScrim.classList.remove('open');
+    });
+    confirmScrim.addEventListener('click', (e) => {
+      if (e.target === confirmScrim) confirmScrim.classList.remove('open');
+    });
+    document.getElementById('confirmClearBtn').addEventListener('click', () => {
+      state = FocusStore.loadState();
+      state.sessions = [];
+      FocusStore.saveState(state);
+      confirmScrim.classList.remove('open');
+      showNote('Session data cleared');
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') confirmScrim.classList.remove('open');
+    });
+
+    render();
+  </script>
 </body>
 </html>

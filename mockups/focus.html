@@ -2,58 +2,40 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FocusFlow — Focus</title>
   <style>
     :root {
-      --bg-top: #0B1F1E;
-      --bg-bottom: #133A36;
-      --glass: rgba(255, 255, 255, 0.08);
-      --glass-border: rgba(255, 255, 255, 0.16);
-      --mint: #4EE1B5;
+      --bg: #0F2A27;
+      --surface: #153632;
+      --surface-elevated: #193F3B;
       --text: #F5FAFA;
-      --muted: rgba(245, 250, 250, 0.56);
+      --text-secondary: rgba(245, 250, 250, 0.65);
+      --divider: rgba(245, 250, 250, 0.08);
+      --mint: #4EE1B5;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
-      background: linear-gradient(155deg, var(--bg-top) 0%, #0F2C2A 55%, var(--bg-bottom) 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+      background: var(--bg);
       color: var(--text);
       min-height: 100dvh;
       display: flex;
       justify-content: center;
-      overflow: hidden;
+      overflow-x: hidden;
     }
-    .ambient {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      overflow: hidden;
-      z-index: 0;
-    }
-    .orb {
-      position: absolute;
-      border-radius: 50%;
-      filter: blur(95px);
-    }
-    .orb-1 { width: 340px; height: 340px; background: rgba(76, 176, 196, 0.34); top: -40px; left: -80px; }
-    .orb-2 { width: 380px; height: 380px; background: rgba(47, 158, 125, 0.42); top: 32%; right: -110px; }
-    .orb-3 { width: 360px; height: 360px; background: rgba(22, 78, 74, 0.55); bottom: -80px; left: -40px; }
-
     .phone {
-      position: relative;
-      z-index: 1;
       width: 100%;
-      max-width: 430px;
+      max-width: 390px;
       min-height: 100dvh;
-      padding: 20px 22px 32px;
+      padding: 16px 20px 36px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      position: relative;
     }
-
-    .fadeable { transition: opacity 200ms ease; }
-    body.adjusting .fadeable { opacity: 0.18; }
+    .fadeable { transition: opacity 180ms ease; }
+    body.adjusting .fadeable { opacity: 0.2; }
 
     /* Top Header */
     .top-header {
@@ -63,124 +45,112 @@
       height: 44px;
     }
     .menu-btn {
-      width: 42px;
-      height: 42px;
-      border-radius: 50%;
-      background: var(--glass);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      width: 44px;
+      height: 44px;
+      border: none;
+      border-radius: 22px;
+      background: var(--surface);
       display: flex;
       flex-direction: column;
       justify-content: center;
       align-items: flex-end;
       gap: 5px;
-      padding: 0 12px;
+      padding: 0 13px;
       cursor: pointer;
-      position: relative;
     }
-    .menu-line-1 { width: 16px; height: 1.5px; background: rgba(255,255,255,0.9); border-radius: 1px; }
-    .menu-line-2 { width: 12px; height: 1.5px; background: rgba(255,255,255,0.9); border-radius: 1px; }
-    .notif-dot {
-      position: absolute;
-      top: 9px;
-      right: 9px;
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #FF5C5C;
-    }
+    .menu-line-1 { width: 18px; height: 1.5px; background: var(--text); border-radius: 1px; }
+    .menu-line-2 { width: 13px; height: 1.5px; background: var(--text); border-radius: 1px; }
 
     /* Tag Pill */
     .context-row {
-      margin-top: 10px;
+      margin-top: 12px;
       display: flex;
-      align-items: flex-start;
+      align-items: center;
     }
-    .tag-pill {
+    .tag-btn {
+      min-height: 44px;
+      padding: 0 16px;
+      border: none;
+      border-radius: 9999px;
+      background: var(--surface);
+      color: var(--text);
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 9px 14px;
-      border-radius: 9999px;
-      background: var(--glass);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(255, 255, 255, 0.15);
+      font-size: 14px;
+      font-weight: 500;
       cursor: pointer;
-      font-size: 13px;
     }
-    .mint-dot {
+    .tag-dot {
       width: 7px;
       height: 7px;
       border-radius: 50%;
       background: var(--mint);
-      box-shadow: 0 0 8px var(--mint);
     }
-    .tag-muted { color: var(--muted); }
-    .tag-active { color: #FFFFFF; font-weight: 600; }
+    .tag-btn.unselected .tag-dot { opacity: 0.45; }
+    .tag-btn.unselected .tag-label { color: var(--text-secondary); }
 
-    /* Center Hero Orb */
+    /* Center Hero Ring */
     .hero-center {
       flex: 1;
       display: flex;
       align-items: center;
       justify-content: center;
     }
-    .orb-wrap {
+    .ring-wrap {
       position: relative;
-      width: 288px;
-      height: 288px;
+      width: 264px;
+      height: 264px;
       display: flex;
       align-items: center;
       justify-content: center;
       touch-action: none;
       user-select: none;
       cursor: grab;
-      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
     }
-    body.adjusting .orb-wrap { transform: scale(0.96); cursor: grabbing; }
-
-    .ring-svg { position: absolute; inset: 0; transform: rotate(-90deg); }
-    .glass-orb {
-      width: 270px;
-      height: 270px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.07);
-      backdrop-filter: blur(28px);
-      -webkit-backdrop-filter: blur(28px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-top-color: rgba(255, 255, 255, 0.30);
-      border-left-color: rgba(255, 255, 255, 0.24);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      position: relative;
+    body.adjusting .ring-wrap { transform: scale(0.97); cursor: grabbing; }
+    .ring-svg {
+      position: absolute;
+      inset: 0;
+      transform: rotate(-90deg);
+      pointer-events: none;
     }
     .timer-display {
-      font-size: 58px;
+      font-size: 56px;
       font-weight: 600;
       letter-spacing: -1.5px;
       font-variant-numeric: tabular-nums;
-      color: #FFFFFF;
+      color: var(--text);
+      line-height: 1;
     }
+    .idle-hint {
+      position: absolute;
+      top: calc(50% + 40px);
+      left: 50%;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      font-size: 12px;
+      color: var(--text-secondary);
+      pointer-events: none;
+      transition: opacity 150ms ease;
+    }
+    .idle-hint.hidden { opacity: 0; }
 
-    /* Horizontal Tick Ruler */
+    /* Hidden Ruler (zero layout space) */
     .ruler {
-      margin-top: 14px;
-      width: 216px;
-      height: 44px;
+      position: absolute;
+      top: calc(50% + 40px);
+      left: 50%;
+      transform: translateX(-50%);
+      width: 204px;
+      height: 40px;
       border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.09);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      position: relative;
+      background: var(--surface-elevated);
       overflow: hidden;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 180ms ease;
+      transition: opacity 160ms ease;
     }
     body.adjusting .ruler { opacity: 1; }
     .ruler-track {
@@ -195,27 +165,20 @@
     .tick {
       position: absolute;
       width: 1.5px;
-      background: rgba(255, 255, 255, 0.32);
+      background: rgba(245, 250, 250, 0.3);
       border-radius: 1px;
     }
-    .tick.major { height: 18px; background: rgba(255, 255, 255, 0.62); }
-    .tick.minor { height: 11px; }
-    .ruler-mask {
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(90deg, rgba(14,40,38,0.92) 0%, transparent 24%, transparent 76%, rgba(14,40,38,0.92) 100%);
-      pointer-events: none;
-    }
+    .tick.major { height: 18px; background: rgba(245, 250, 250, 0.65); }
+    .tick.minor { height: 10px; }
     .ruler-center {
       position: absolute;
       left: 50%;
       top: 50%;
       transform: translate(-50%, -50%);
-      width: 2.5px;
-      height: 26px;
-      border-radius: 2px;
+      width: 2px;
+      height: 24px;
+      border-radius: 1px;
       background: var(--mint);
-      pointer-events: none;
     }
 
     /* Bottom CTA */
@@ -223,109 +186,176 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
+      min-height: 98px;
+      justify-content: flex-start;
     }
     .cta-btn {
-      width: 100%;
-      max-width: 320px;
-      height: 56px;
+      width: 160px;
+      height: 44px;
+      border: none;
       border-radius: 9999px;
-      background: rgba(244, 250, 249, 0.94);
-      border: 1px solid rgba(255, 255, 255, 0.65);
-      box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.9);
-      color: #0F2E2B;
-      font-size: 16px;
+      background: var(--mint);
+      color: #0F2A27;
+      font-size: 15px;
       font-weight: 600;
-      letter-spacing: -0.2px;
       cursor: pointer;
-      transition: transform 120ms ease, opacity 120ms ease;
     }
-    .cta-btn:active { transform: scale(0.98); opacity: 0.92; }
+    .cta-btn:active { opacity: 0.88; }
 
     .secondary-row {
       display: none;
-      gap: 10px;
+      gap: 12px;
     }
     .secondary-row.visible { display: flex; }
     .subtle-btn {
-      padding: 9px 18px;
+      min-width: 72px;
+      min-height: 44px;
+      padding: 0 16px;
+      border: none;
       border-radius: 9999px;
-      background: var(--glass);
-      border: 1px solid var(--glass-border);
-      color: rgba(255, 255, 255, 0.85);
+      background: var(--surface);
+      color: var(--text-secondary);
       font-size: 13px;
       font-weight: 500;
       cursor: pointer;
     }
 
-    /* Modals */
-    .modal-backdrop {
+    /* Full-Height Right Drawer (80% width, 250ms) */
+    .drawer-scrim {
       position: fixed;
       inset: 0;
-      background: rgba(5, 16, 15, 0.58);
-      display: none;
-      z-index: 20;
+      background: rgba(0, 0, 0, 0.4);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 250ms ease;
+      z-index: 30;
     }
-    .modal-backdrop.open { display: flex; }
-    .menu-backdrop { justify-content: flex-end; align-items: flex-start; padding: 66px 20px; }
-    .tag-backdrop { justify-content: center; align-items: flex-end; }
-    .glass-sheet {
-      width: 100%;
-      max-width: 310px;
-      border-radius: 22px;
-      background: rgba(13, 38, 36, 0.9);
-      backdrop-filter: blur(28px);
-      -webkit-backdrop-filter: blur(28px);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      padding: 18px;
+    .drawer-scrim.open {
+      opacity: 1;
+      pointer-events: auto;
     }
-    .tag-sheet {
-      max-width: 430px;
-      border-bottom-left-radius: 0;
-      border-bottom-right-radius: 0;
-      padding-bottom: 28px;
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 80%;
+      max-width: 312px;
+      background: var(--surface);
+      padding: 20px 20px 32px;
+      display: flex;
+      flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 31;
     }
-    .sheet-title { font-size: 15px; font-weight: 600; margin-bottom: 14px; }
-    .nav-link {
+    .drawer.open { transform: translateX(0); }
+    .drawer-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 14px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      color: #FFFFFF;
-      text-decoration: none;
-      font-size: 14px;
-      font-weight: 500;
-      margin-bottom: 8px;
-      cursor: pointer;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--divider);
+      margin-bottom: 16px;
     }
-    .tag-option {
+    .drawer-title { font-size: 17px; font-weight: 600; }
+    .close-btn {
+      width: 44px;
+      height: 44px;
+      border: none;
+      border-radius: 22px;
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-size: 20px;
+      cursor: pointer;
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 12px 14px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      margin-bottom: 8px;
+      justify-content: center;
+    }
+    .drawer-links {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .drawer-link {
+      min-height: 48px;
+      padding: 0 12px;
+      border-radius: 10px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .drawer-link:active { background: var(--surface-elevated); }
+    .drawer-chevron { color: var(--text-secondary); font-size: 16px; }
+
+    /* Centered Tag Picker Modal (280px wide, 25% black scrim + slight blur) */
+    .tag-scrim {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.25);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 40;
+      padding: 20px;
+    }
+    .tag-scrim.open { display: flex; }
+    .tag-dialog {
+      width: 280px;
+      background: var(--surface);
+      border-radius: 16px;
+      padding: 16px;
+    }
+    .tag-dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .tag-dialog-title { font-size: 15px; font-weight: 600; }
+    .tag-close-btn {
+      width: 44px;
+      height: 44px;
+      margin: -8px -8px -8px 0;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 20px;
       cursor: pointer;
+    }
+    .tag-list {
+      display: flex;
+      flex-direction: column;
+    }
+    .tag-option {
+      min-height: 44px;
+      padding: 0 10px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text);
       font-size: 14px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      text-align: left;
+      border-bottom: 1px solid var(--divider);
     }
-    .tag-option.selected {
-      background: rgba(78, 225, 181, 0.16);
-      border-color: rgba(78, 225, 181, 0.5);
-    }
+    .tag-option:last-child { border-bottom: none; }
+    .tag-option.selected { color: var(--mint); }
+    .tag-check { font-size: 14px; color: var(--mint); }
   </style>
 </head>
 <body>
-  <div class="ambient">
-    <div class="orb orb-1"></div>
-    <div class="orb orb-2"></div>
-    <div class="orb orb-3"></div>
-  </div>
-
   <main class="phone">
     <div>
       <header class="top-header fadeable">
@@ -333,33 +363,31 @@
         <button class="menu-btn" id="menuBtn" aria-label="Open menu">
           <span class="menu-line-1"></span>
           <span class="menu-line-2"></span>
-          <span class="notif-dot"></span>
         </button>
       </header>
 
       <div class="context-row fadeable">
-        <button class="tag-pill" id="tagBtn">
-          <span class="mint-dot" id="activeDot"></span>
-          <span class="tag-muted">Choose a Tag &gt;</span>
-          <span class="tag-active" id="activeTagLabel">GS1</span>
+        <button class="tag-btn unselected" id="tagBtn">
+          <span class="tag-dot"></span>
+          <span class="tag-label" id="activeTagLabel">Choose tag &rsaquo;</span>
         </button>
       </div>
     </div>
 
     <section class="hero-center">
-      <div class="orb-wrap" id="orbWrap" title="Press and hold, then drag left or right to adjust duration">
-        <svg class="ring-svg" width="288" height="288" viewBox="0 0 288 288">
-          <circle cx="144" cy="144" r="141" stroke="rgba(255,255,255,0.09)" stroke-width="3.5" fill="none" />
-          <circle id="progressRing" cx="144" cy="144" r="141" stroke="#4EE1B5" stroke-width="3.5" fill="none"
-            stroke-linecap="round" stroke-dasharray="885.9" stroke-dashoffset="885.9" />
+      <div class="ring-wrap" id="ringWrap">
+        <svg class="ring-svg" width="264" height="264" viewBox="0 0 264 264">
+          <circle cx="132" cy="132" r="129" stroke="rgba(245, 250, 250, 0.12)" stroke-width="3" fill="none" />
+          <circle id="progressRing" cx="132" cy="132" r="129" stroke="#4EE1B5" stroke-width="3" fill="none"
+            stroke-linecap="round" stroke-dasharray="810.53" stroke-dashoffset="810.53" />
         </svg>
-        <div class="glass-orb">
-          <div class="timer-display" id="timerDisplay">25:00</div>
-          <div class="ruler" id="ruler">
-            <div class="ruler-track" id="rulerTrack"></div>
-            <div class="ruler-mask"></div>
-            <div class="ruler-center"></div>
-          </div>
+
+        <div class="timer-display" id="timerDisplay">25:00</div>
+        <div class="idle-hint" id="idleHint">Hold and drag to set time</div>
+
+        <div class="ruler" id="ruler">
+          <div class="ruler-track" id="rulerTrack"></div>
+          <div class="ruler-center"></div>
         </div>
       </div>
     </section>
@@ -373,35 +401,54 @@
     </footer>
   </main>
 
-  <!-- Hamburger Menu Modal -->
-  <div class="modal-backdrop menu-backdrop" id="menuModal">
-    <div class="glass-sheet" onclick="event.stopPropagation()">
-      <div class="sheet-title">Menu</div>
-      <a class="nav-link" href="analytics.html"><span>Analytics</span><span>&rsaquo;</span></a>
-      <a class="nav-link" href="history.html"><span>Session History</span><span>&rsaquo;</span></a>
-      <a class="nav-link" href="settings.html"><span>Settings</span><span>&rsaquo;</span></a>
+  <!-- Right Slide-In Drawer -->
+  <div class="drawer-scrim" id="drawerScrim"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-header">
+      <span class="drawer-title">Menu</span>
+      <button class="close-btn" id="drawerCloseBtn" aria-label="Close menu">&times;</button>
+    </div>
+    <nav class="drawer-links">
+      <a class="drawer-link" href="analytics.html">
+        <span>Analytics</span>
+        <span class="drawer-chevron">&rsaquo;</span>
+      </a>
+      <a class="drawer-link" href="history.html">
+        <span>Session History</span>
+        <span class="drawer-chevron">&rsaquo;</span>
+      </a>
+      <a class="drawer-link" href="settings.html">
+        <span>Settings</span>
+        <span class="drawer-chevron">&rsaquo;</span>
+      </a>
+    </nav>
+  </aside>
+
+  <!-- Centered Tag Picker Dialog -->
+  <div class="tag-scrim" id="tagScrim">
+    <div class="tag-dialog" id="tagDialog" role="dialog" aria-modal="true">
+      <div class="tag-dialog-head">
+        <span class="tag-dialog-title">Select tag</span>
+        <button class="tag-close-btn" id="tagCloseBtn" aria-label="Close tag picker">&times;</button>
+      </div>
+      <div class="tag-list" id="tagList"></div>
     </div>
   </div>
 
-  <!-- Tag Picker Modal -->
-  <div class="modal-backdrop tag-backdrop" id="tagModal">
-    <div class="glass-sheet tag-sheet" onclick="event.stopPropagation()">
-      <div class="sheet-title">Study Tag</div>
-      <div class="tag-option selected" data-tag="GS1" data-color="#4EE1B5"><span class="mint-dot" style="background:#4EE1B5"></span>GS1</div>
-      <div class="tag-option" data-tag="Chemistry" data-color="#4CB0C4"><span class="mint-dot" style="background:#4CB0C4"></span>Chemistry</div>
-      <div class="tag-option" data-tag="Polity" data-color="#E5A96C"><span class="mint-dot" style="background:#E5A96C"></span>Polity</div>
-      <div class="tag-option" data-tag="Mathematics" data-color="#E0829D"><span class="mint-dot" style="background:#E0829D"></span>Mathematics</div>
-    </div>
-  </div>
-
+  <script src="app.js"></script>
   <script>
-    const MIN = 5, MAX = 120, STEP = 5, TICK_SPACING = 22, CIRC = 2 * Math.PI * 141;
-    let durationMin = 25, remainingSec = 25 * 60, status = 'idle', intervalId = null, endTime = null;
+    const MIN = 5, MAX = 120, STEP = 5, TICK_SPACING = 20, CIRC = 2 * Math.PI * 129;
+    let state = FocusStore.loadState();
+    let intervalId = null;
+
     const timerDisplay = document.getElementById('timerDisplay');
+    const idleHint = document.getElementById('idleHint');
     const progressRing = document.getElementById('progressRing');
     const ctaBtn = document.getElementById('ctaBtn');
     const secondaryRow = document.getElementById('secondaryRow');
-    const orbWrap = document.getElementById('orbWrap');
+    const tagBtn = document.getElementById('tagBtn');
+    const activeTagLabel = document.getElementById('activeTagLabel');
+    const ringWrap = document.getElementById('ringWrap');
     const rulerTrack = document.getElementById('rulerTrack');
 
     // Build ruler ticks
@@ -412,119 +459,241 @@
       rulerTrack.appendChild(tick);
     }
 
-    function fmt(sec) {
-      const s = Math.max(0, Math.ceil(sec));
-      return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-    }
-
     function updateRuler(min, offsetPx = 0) {
       const idx = (min - MIN) / STEP;
-      const tx = 108 - idx * TICK_SPACING + offsetPx;
+      const tx = 102 - idx * TICK_SPACING + offsetPx;
       rulerTrack.style.transform = `translateX(${tx}px)`;
     }
 
+    function renderTagButton() {
+      if (state.selectedTag) {
+        tagBtn.classList.remove('unselected');
+        activeTagLabel.textContent = state.selectedTag + ' \u203A';
+      } else {
+        tagBtn.classList.add('unselected');
+        activeTagLabel.textContent = 'Choose tag \u203A';
+      }
+    }
+
     function render() {
-      timerDisplay.textContent = fmt(remainingSec);
-      const total = durationMin * 60;
-      const prog = total > 0 ? 1 - remainingSec / total : 0;
-      progressRing.style.strokeDashoffset = String(CIRC * (1 - Math.max(0, Math.min(1, prog))));
-      ctaBtn.textContent = status === 'idle' ? 'Start Focus' : status === 'running' ? 'Pause' : 'Resume';
-      secondaryRow.classList.toggle('visible', status !== 'idle');
+      state = FocusStore.syncRunningTimer(state);
+      const remaining = FocusStore.getRemainingSeconds(state);
+      const total = state.timer.durationSec || state.settings.focusMinutes * 60;
+      const progress = state.timer.status === 'idle' ? 0 : (total > 0 ? 1 - remaining / total : 0);
+
+      timerDisplay.textContent = FocusStore.formatClock(remaining);
+      progressRing.style.strokeDashoffset = String(CIRC * (1 - Math.max(0, Math.min(1, progress))));
+
+      const isIdle = state.timer.status === 'idle';
+      idleHint.classList.toggle('hidden', !isIdle || document.body.classList.contains('adjusting'));
+      ctaBtn.textContent = isIdle ? 'Start Focus' : state.timer.status === 'running' ? 'Pause' : 'Resume';
+      secondaryRow.classList.toggle('visible', !isIdle);
+      renderTagButton();
+    }
+
+    function startTicker() {
+      clearInterval(intervalId);
+      intervalId = setInterval(() => {
+        state = FocusStore.loadState();
+        render();
+        if (state.timer.status !== 'running') {
+          clearInterval(intervalId);
+        }
+      }, 250);
     }
 
     ctaBtn.addEventListener('click', () => {
-      if (status === 'idle') {
-        status = 'running';
-        endTime = Date.now() + remainingSec * 1000;
-        intervalId = setInterval(() => {
-          remainingSec = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-          if (remainingSec <= 0) { clearInterval(intervalId); status = 'idle'; remainingSec = durationMin * 60; }
-          render();
-        }, 250);
-      } else if (status === 'running') {
+      state = FocusStore.loadState();
+      if (state.timer.status === 'idle') {
+        const durSec = state.settings.focusMinutes * 60;
+        const now = Date.now();
+        state.timer = {
+          status: 'running',
+          mode: 'focus',
+          durationSec: durSec,
+          startedAtMs: now,
+          endTimeMs: now + durSec * 1000,
+          pausedRemainingSec: null,
+          tag: state.selectedTag,
+        };
+        FocusStore.saveState(state);
+        startTicker();
+      } else if (state.timer.status === 'running') {
+        const rem = FocusStore.getRemainingSeconds(state);
+        state.timer.status = 'paused';
+        state.timer.endTimeMs = null;
+        state.timer.pausedRemainingSec = rem;
+        FocusStore.saveState(state);
         clearInterval(intervalId);
-        remainingSec = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-        status = 'paused';
       } else {
-        status = 'running';
-        endTime = Date.now() + remainingSec * 1000;
-        intervalId = setInterval(() => {
-          remainingSec = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-          if (remainingSec <= 0) { clearInterval(intervalId); status = 'idle'; remainingSec = durationMin * 60; }
-          render();
-        }, 250);
+        const rem = FocusStore.getRemainingSeconds(state);
+        state.timer.status = 'running';
+        state.timer.endTimeMs = Date.now() + rem * 1000;
+        state.timer.pausedRemainingSec = null;
+        FocusStore.saveState(state);
+        startTicker();
       }
       render();
     });
 
     document.getElementById('stopBtn').addEventListener('click', () => {
-      clearInterval(intervalId); status = 'idle'; remainingSec = durationMin * 60; render();
+      clearInterval(intervalId);
+      state = FocusStore.loadState();
+      const rem = FocusStore.getRemainingSeconds(state);
+      const elapsed = Math.max(1, (state.timer.durationSec || state.settings.focusMinutes * 60) - rem);
+      const now = Date.now();
+      state.sessions = [
+        {
+          id: 'sess_' + now,
+          tag: state.timer.tag || state.selectedTag || 'Untagged',
+          type: state.timer.mode || 'focus',
+          status: 'stopped',
+          durationSec: elapsed,
+          startTime: state.timer.startedAtMs || now - elapsed * 1000,
+          endTime: now,
+        },
+        ...state.sessions,
+      ];
+      state.timer = {
+        status: 'idle',
+        mode: 'focus',
+        durationSec: state.settings.focusMinutes * 60,
+        startedAtMs: null,
+        endTimeMs: null,
+        pausedRemainingSec: null,
+        tag: state.selectedTag,
+      };
+      FocusStore.saveState(state);
+      render();
     });
+
     document.getElementById('resetBtn').addEventListener('click', () => {
-      clearInterval(intervalId); status = 'idle'; remainingSec = durationMin * 60; render();
+      clearInterval(intervalId);
+      state = FocusStore.loadState();
+      state.timer = {
+        status: 'idle',
+        mode: 'focus',
+        durationSec: state.settings.focusMinutes * 60,
+        startedAtMs: null,
+        endTimeMs: null,
+        pausedRemainingSec: null,
+        tag: state.selectedTag,
+      };
+      FocusStore.saveState(state);
+      render();
     });
 
     // Press-and-hold horizontal scroller
     let holdTimer = null, adjusting = false, startX = 0, startMin = 25;
-    orbWrap.addEventListener('pointerdown', (e) => {
-      if (status !== 'idle') return;
+    ringWrap.addEventListener('pointerdown', (e) => {
+      if (state.timer.status !== 'idle') return;
       startX = e.clientX;
-      startMin = durationMin;
-      orbWrap.setPointerCapture(e.pointerId);
+      startMin = state.settings.focusMinutes;
+      ringWrap.setPointerCapture(e.pointerId);
       holdTimer = setTimeout(() => {
         adjusting = true;
         document.body.classList.add('adjusting');
-        updateRuler(durationMin);
+        idleHint.classList.add('hidden');
+        updateRuler(startMin);
       }, 180);
     });
-    orbWrap.addEventListener('pointermove', (e) => {
-      if (status !== 'idle') return;
+
+    ringWrap.addEventListener('pointermove', (e) => {
+      if (state.timer.status !== 'idle') return;
       const dx = e.clientX - startX;
       if (!adjusting && Math.abs(dx) > 8 && holdTimer) {
-        clearTimeout(holdTimer); holdTimer = null;
+        clearTimeout(holdTimer);
+        holdTimer = null;
         adjusting = true;
         document.body.classList.add('adjusting');
+        idleHint.classList.add('hidden');
       }
       if (!adjusting) return;
       const raw = startMin + (-dx / TICK_SPACING) * STEP;
       const clamped = Math.max(MIN, Math.min(MAX, raw));
       const snapped = Math.round(clamped / STEP) * STEP;
-      durationMin = snapped;
-      remainingSec = snapped * 60;
-      timerDisplay.textContent = fmt(remainingSec);
+      state.settings.focusMinutes = snapped;
+      state.timer.durationSec = snapped * 60;
+      timerDisplay.textContent = FocusStore.formatClock(snapped * 60);
       updateRuler(snapped, -((clamped - snapped) / STEP) * TICK_SPACING * 0.45);
     });
+
     function endAdjust() {
-      clearTimeout(holdTimer); holdTimer = null;
+      clearTimeout(holdTimer);
+      holdTimer = null;
       if (adjusting) {
         adjusting = false;
         document.body.classList.remove('adjusting');
+        FocusStore.saveState(state);
         render();
       }
     }
-    orbWrap.addEventListener('pointerup', endAdjust);
-    orbWrap.addEventListener('pointercancel', endAdjust);
+    ringWrap.addEventListener('pointerup', endAdjust);
+    ringWrap.addEventListener('pointercancel', endAdjust);
 
-    // Modals
-    const menuModal = document.getElementById('menuModal');
-    const tagModal = document.getElementById('tagModal');
-    document.getElementById('menuBtn').addEventListener('click', () => menuModal.classList.add('open'));
-    menuModal.addEventListener('click', () => menuModal.classList.remove('open'));
-    document.getElementById('tagBtn').addEventListener('click', () => tagModal.classList.add('open'));
-    tagModal.addEventListener('click', () => tagModal.classList.remove('open'));
+    // Drawer logic
+    const drawer = document.getElementById('drawer');
+    const drawerScrim = document.getElementById('drawerScrim');
+    function openDrawer() {
+      drawer.classList.add('open');
+      drawerScrim.classList.add('open');
+      drawer.setAttribute('aria-hidden', 'false');
+    }
+    function closeDrawer() {
+      drawer.classList.remove('open');
+      drawerScrim.classList.remove('open');
+      drawer.setAttribute('aria-hidden', 'true');
+    }
+    document.getElementById('menuBtn').addEventListener('click', openDrawer);
+    document.getElementById('drawerCloseBtn').addEventListener('click', closeDrawer);
+    drawerScrim.addEventListener('click', closeDrawer);
 
-    document.querySelectorAll('.tag-option').forEach((el) => {
-      el.addEventListener('click', () => {
-        document.querySelectorAll('.tag-option').forEach((o) => o.classList.remove('selected'));
-        el.classList.add('selected');
-        document.getElementById('activeTagLabel').textContent = el.dataset.tag;
-        document.getElementById('activeDot').style.background = el.dataset.color;
-        document.getElementById('activeDot').style.boxShadow = '0 0 8px ' + el.dataset.color;
-        tagModal.classList.remove('open');
+    // Centered Tag Picker
+    const tagScrim = document.getElementById('tagScrim');
+    const tagList = document.getElementById('tagList');
+    function renderTagOptions() {
+      tagList.innerHTML = '';
+      state.tags.forEach((tag) => {
+        const btn = document.createElement('button');
+        const isSel = state.selectedTag === tag;
+        btn.className = 'tag-option' + (isSel ? ' selected' : '');
+        btn.innerHTML = `<span>${tag}</span>${isSel ? '<span class="tag-check">&#10003;</span>' : ''}`;
+        btn.addEventListener('click', () => {
+          state.selectedTag = tag;
+          if (state.timer.status !== 'idle') {
+            state.timer.tag = tag;
+          }
+          FocusStore.saveState(state);
+          closeTagPicker();
+          render();
+        });
+        tagList.appendChild(btn);
       });
+    }
+    function openTagPicker() {
+      renderTagOptions();
+      tagScrim.classList.add('open');
+    }
+    function closeTagPicker() {
+      tagScrim.classList.remove('open');
+    }
+    tagBtn.addEventListener('click', openTagPicker);
+    document.getElementById('tagCloseBtn').addEventListener('click', closeTagPicker);
+    tagScrim.addEventListener('click', (e) => {
+      if (e.target === tagScrim) closeTagPicker();
     });
 
-    updateRuler(durationMin);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeDrawer();
+        closeTagPicker();
+      }
+    });
+
+    if (state.timer.status === 'running') {
+      startTicker();
+    }
+    updateRuler(state.settings.focusMinutes);
     render();
   </script>
 </body>
