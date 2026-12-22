@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FocusFlow — History</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+      background: linear-gradient(155deg, #0B1F1E 0%, #0F2C2A 55%, #133A36 100%);
+      color: #F5FAFA;
+      min-height: 100dvh;
+      display: flex;
+      justify-content: center;
+    }
+    .ambient { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+    .orb { position: absolute; border-radius: 50%; filter: blur(95px); }
+    .orb-1 { width: 320px; height: 320px; background: rgba(76, 176, 196, 0.3); top: -40px; right: -80px; }
+    .orb-2 { width: 360px; height: 360px; background: rgba(47, 158, 125, 0.34); bottom: 5%; left: -80px; }
+
+    .phone { position: relative; z-index: 1; width: 100%; max-width: 430px; padding: 20px 20px 40px; }
+    .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .header-left { display: flex; align-items: center; gap: 12px; }
+    .back-btn {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16);
+      color: #FFFFFF; display: flex; align-items: center; justify-content: center; text-decoration: none;
+    }
+    h1 { font-size: 22px; font-weight: 600; }
+    .count { font-size: 13px; color: rgba(245,250,250,0.6); }
+
+    .search-box {
+      width: 100%;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 12px;
+      padding: 11px 14px;
+      color: #FFFFFF;
+      font-size: 14px;
+      outline: none;
+      margin-bottom: 12px;
+    }
+    .search-box::placeholder { color: rgba(245,250,250,0.42); }
+
+    .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; }
+    .chip {
+      padding: 6px 12px;
+      border-radius: 9999px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.14);
+      color: rgba(245,250,250,0.7);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: rgba(78, 225, 181, 0.16);
+      border-color: rgba(78, 225, 181, 0.5);
+      color: #FFFFFF;
+    }
+
+    .card {
+      background: rgba(255,255,255,0.07);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+    .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .subj { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; }
+    .badge { padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 500; }
+    .badge-ok { background: rgba(78, 225, 181, 0.16); color: #4EE1B5; }
+    .badge-warn { background: rgba(255, 204, 112, 0.16); color: #FFCC70; }
+    .card-bottom { display: flex; justify-content: space-between; font-size: 12px; color: rgba(245,250,250,0.62); }
+    .dur { color: #FFFFFF; font-weight: 600; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div class="ambient"><div class="orb orb-1"></div><div class="orb orb-2"></div></div>
+
+  <main class="phone">
+    <header class="header">
+      <div class="header-left">
+        <a class="back-btn" href="focus.html">&larr;</a>
+        <h1>History</h1>
+      </div>
+      <span class="count">4 records</span>
+    </header>
+
+    <input class="search-box" id="searchInput" placeholder="Search subject, status, date..." />
+
+    <div class="chips">
+      <button class="chip active">All</button>
+      <button class="chip">Today</button>
+      <button class="chip">7 Days</button>
+      <button class="chip">GS1</button>
+      <button class="chip">Chemistry</button>
+    </div>
+
+    <div id="list">
+      <div class="card" data-text="gs1 today completed">
+        <div class="card-top">
+          <span class="subj"><span class="dot" style="background:#4EE1B5"></span>GS1</span>
+          <span class="badge badge-ok">Completed</span>
+        </div>
+        <div class="card-bottom"><span>Today &middot; 09:00 &ndash; 09:25</span><span class="dur">25m</span></div>
+      </div>
+
+      <div class="card" data-text="chemistry today completed">
+        <div class="card-top">
+          <span class="subj"><span class="dot" style="background:#4CB0C4"></span>Chemistry</span>
+          <span class="badge badge-ok">Completed</span>
+        </div>
+        <div class="card-bottom"><span>Today &middot; 08:15 &ndash; 08:45</span><span class="dur">30m</span></div>
+      </div>
+
+      <div class="card" data-text="polity yesterday interrupted">
+        <div class="card-top">
+          <span class="subj"><span class="dot" style="background:#E5A96C"></span>Polity</span>
+          <span class="badge badge-warn">Interrupted</span>
+        </div>
+        <div class="card-bottom"><span>Yesterday &middot; 20:10 &ndash; 20:22</span><span class="dur">12m</span></div>
+      </div>
+
+      <div class="card" data-text="gs1 yesterday completed">
+        <div class="card-top">
+          <span class="subj"><span class="dot" style="background:#4EE1B5"></span>GS1</span>
+          <span class="badge badge-ok">Completed</span>
+        </div>
+        <div class="card-bottom"><span>Yesterday &middot; 18:00 &ndash; 18:50</span><span class="dur">50m</span></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    document.querySelectorAll('.chip').forEach((c) => {
+      c.addEventListener('click', () => {
+        document.querySelectorAll('.chip').forEach((x) => x.classList.remove('active'));
+        c.classList.add('active');
+      });
+    });
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      document.querySelectorAll('#list .card').forEach((card) => {
+        card.style.display = card.dataset.text.includes(q) ? 'block' : 'none';
+      });
+    });
+  </script>
+</body>
+</html>
