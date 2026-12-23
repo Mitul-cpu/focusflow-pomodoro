@@ -52,6 +52,7 @@ interface AppContextValue {
   todayGoal: DailyGoal;
   timer: ActiveTimerState;
   remainingSeconds: number;
+  stopwatchElapsedMs: number;
   selectedSubject: Subject | null;
   goalJustReached: boolean;
   dismissGoalCelebration: () => void;
@@ -66,6 +67,7 @@ interface AppContextValue {
   stopTimer: () => Promise<void>;
   resetTimer: () => Promise<void>;
   skipBreak: () => Promise<void>;
+  recordLap: () => Promise<void>;
 
   // CRUD & Settings
   addSubject: (name: string, color: string) => Promise<Subject>;
@@ -81,6 +83,7 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 function getDurationForMode(mode: SessionType, settings: AppSettings): number {
+  if (mode === 'stopwatch') return 0;
   if (mode === 'focus') return settings.focusDurationMinutes * 60;
   if (mode === 'short_break') return settings.shortBreakMinutes * 60;
   return settings.longBreakMinutes * 60;
@@ -101,6 +104,8 @@ function createIdleTimer(
     startedAtMs: null,
     endTimeMs: null,
     pausedRemainingMs: null,
+    elapsedBeforePauseMs: 0,
+    laps: [],
     completedFocusCountInCycle,
   };
 }
@@ -121,6 +126,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [remainingSeconds, setRemainingSeconds] = useState<number>(
     DEFAULT_SETTINGS.focusDurationMinutes * 60
   );
+  const [stopwatchElapsedMs, setStopwatchElapsedMs] = useState<number>(0);
   const [goalJustReached, setGoalJustReached] = useState(false);
 
   const timerRef = useRef(timer);
@@ -298,7 +304,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setTodayGoal(loadedGoal);
 
         if (loadedActiveTimer) {
-          if (
+          if (loadedActiveTimer.sessionType === 'stopwatch') {
+            setTimer(loadedActiveTimer);
+            if (loadedActiveTimer.status === 'running' && loadedActiveTimer.startedAtMs !== null) {
+              setStopwatchElapsedMs(
+                (loadedActiveTimer.elapsedBeforePauseMs ?? 0) +
+                  Math.max(0, Date.now() - loadedActiveTimer.startedAtMs)
+              );
+            } else {
+              setStopwatchElapsedMs(loadedActiveTimer.elapsedBeforePauseMs ?? 0);
+            }
+          } else if (
             loadedActiveTimer.status === 'running' &&
             loadedActiveTimer.endTimeMs !== null
           ) {
@@ -334,11 +350,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [computeRemainingSeconds, handleTimerCompleted]);
 
-  // Timestamp-based ticker
+  // Timestamp-based ticker (countdown & stopwatch)
   useEffect(() => {
-    if (timer.status !== 'running' || timer.endTimeMs === null) {
+    if (timer.status !== 'running') {
       return;
     }
+
+    if (timer.sessionType === 'stopwatch') {
+      const tickStopwatch = () => {
+        const current = timerRef.current;
+        if (
+          current.status !== 'running' ||
+          current.sessionType !== 'stopwatch' ||
+          current.startedAtMs === null
+        ) {
+          return;
+        }
+        const elapsed =
+          (current.elapsedBeforePauseMs ?? 0) + Math.max(0, Date.now() - current.startedAtMs);
+        setStopwatchElapsedMs(elapsed);
+      };
+      tickStopwatch();
+      const swInterval = setInterval(tickStopwatch, 80);
+      return () => clearInterval(swInterval);
+    }
+
+    if (timer.endTimeMs === null) return;
 
     const tick = () => {
       const current = timerRef.current;
@@ -355,20 +392,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     tick();
     const interval = setInterval(tick, 250);
     return () => clearInterval(interval);
-  }, [timer.status, timer.endTimeMs, handleTimerCompleted]);
+  }, [timer.status, timer.sessionType, timer.endTimeMs, timer.startedAtMs, handleTimerCompleted]);
 
   // AppState foreground/background sync
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'active') {
         const current = timerRef.current;
-        if (current.status === 'running' && current.endTimeMs !== null) {
-          const msLeft = current.endTimeMs - Date.now();
-          if (msLeft <= 0) {
-            setRemainingSeconds(0);
-            void handleTimerCompleted(current, false);
-          } else {
-            setRemainingSeconds(Math.ceil(msLeft / 1000));
+        if (current.status === 'running') {
+          if (current.sessionType === 'stopwatch' && current.startedAtMs !== null) {
+            setStopwatchElapsedMs(
+              (current.elapsedBeforePauseMs ?? 0) +
+                Math.max(0, Date.now() - current.startedAtMs)
+            );
+          } else if (current.endTimeMs !== null) {
+            const msLeft = current.endTimeMs - Date.now();
+            if (msLeft <= 0) {
+              setRemainingSeconds(0);
+              void handleTimerCompleted(current, false);
+            } else {
+              setRemainingSeconds(Math.ceil(msLeft / 1000));
+            }
           }
         }
       }
@@ -385,8 +429,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         settingsRef.current,
         timerRef.current.completedFocusCountInCycle
       );
+      next.title = timerRef.current.title ?? null;
       setTimer(next);
       setRemainingSeconds(next.totalDurationSeconds);
+      setStopwatchElapsedMs(0);
     },
     []
   );
@@ -415,6 +461,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const current = timerRef.current;
     if (current.status === 'running') return;
     const now = Date.now();
+
+    if (current.sessionType === 'stopwatch') {
+      const next: ActiveTimerState = {
+        ...current,
+        sessionId: generateId('sess'),
+        status: 'running',
+        totalDurationSeconds: 0,
+        startedAtMs: now,
+        endTimeMs: null,
+        pausedRemainingMs: null,
+        elapsedBeforePauseMs: 0,
+        laps: [],
+      };
+      setTimer(next);
+      setStopwatchElapsedMs(0);
+      await saveActiveTimerState(next);
+      return;
+    }
+
     const durationSec = getDurationForMode(current.sessionType, settingsRef.current);
     const next: ActiveTimerState = {
       ...current,
@@ -445,7 +510,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const pauseTimer = useCallback(async () => {
     const current = timerRef.current;
-    if (current.status !== 'running' || current.endTimeMs === null) return;
+    if (current.status !== 'running') return;
+
+    if (current.sessionType === 'stopwatch' && current.startedAtMs !== null) {
+      const totalElapsed =
+        (current.elapsedBeforePauseMs ?? 0) + Math.max(0, Date.now() - current.startedAtMs);
+      const next: ActiveTimerState = {
+        ...current,
+        status: 'paused',
+        startedAtMs: null,
+        elapsedBeforePauseMs: totalElapsed,
+      };
+      setTimer(next);
+      setStopwatchElapsedMs(totalElapsed);
+      await saveActiveTimerState(next);
+      return;
+    }
+
+    if (current.endTimeMs === null) return;
     const remainingMs = Math.max(0, current.endTimeMs - Date.now());
     const next: ActiveTimerState = {
       ...current,
@@ -461,8 +543,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const resumeTimer = useCallback(async () => {
     const current = timerRef.current;
-    if (current.status !== 'paused' || current.pausedRemainingMs === null) return;
+    if (current.status !== 'paused') return;
     const now = Date.now();
+
+    if (current.sessionType === 'stopwatch') {
+      const next: ActiveTimerState = {
+        ...current,
+        status: 'running',
+        startedAtMs: now,
+      };
+      setTimer(next);
+      await saveActiveTimerState(next);
+      return;
+    }
+
+    if (current.pausedRemainingMs === null) return;
     const next: ActiveTimerState = {
       ...current,
       status: 'running',
@@ -485,6 +580,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         settingsRef.current.completionSound
       );
     }
+  }, []);
+
+  const recordLap = useCallback(async () => {
+    const current = timerRef.current;
+    if (current.sessionType !== 'stopwatch' || current.status !== 'running' || current.startedAtMs === null) {
+      return;
+    }
+    const elapsedMs =
+      (current.elapsedBeforePauseMs ?? 0) + Math.max(0, Date.now() - current.startedAtMs);
+    const prevLaps = current.laps ?? [];
+    const prevElapsed = prevLaps.length > 0 ? prevLaps[0].elapsedMs : 0;
+    const lap = {
+      id: generateId('lap'),
+      lapNumber: prevLaps.length + 1,
+      elapsedMs,
+      splitMs: Math.max(0, elapsedMs - prevElapsed),
+    };
+    const next: ActiveTimerState = {
+      ...current,
+      laps: [lap, ...prevLaps],
+    };
+    setTimer(next);
+    await saveActiveTimerState(next);
   }, []);
 
   const stopTimer = useCallback(async () => {
@@ -533,12 +651,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
     setTimer(idle);
     setRemainingSeconds(idle.totalDurationSeconds);
+    setStopwatchElapsedMs(0);
     await saveActiveTimerState(null);
   }, []);
 
   const resetTimer = useCallback(async () => {
     const current = timerRef.current;
     await cancelAllTimerNotifications();
+
+    // If resetting a stopwatch with >= 10s elapsed, log it as a completed focus session
+    if (current.sessionType === 'stopwatch') {
+      const totalElapsedMs =
+        current.status === 'running' && current.startedAtMs !== null
+          ? (current.elapsedBeforePauseMs ?? 0) + Math.max(0, Date.now() - current.startedAtMs)
+          : current.elapsedBeforePauseMs ?? 0;
+      const elapsedSeconds = Math.round(totalElapsedMs / 1000);
+      if (elapsedSeconds >= 10) {
+        const subj = current.subjectId
+          ? subjectsRef.current.find((s) => s.id === current.subjectId) ?? null
+          : null;
+        const now = Date.now();
+        const swSession: StudySession = {
+          id: current.sessionId,
+          subjectId: subj?.id ?? current.subjectId,
+          subjectNameSnapshot: subj?.name ?? null,
+          subjectColorSnapshot: subj?.color ?? null,
+          title: current.title?.trim() || null,
+          startTime: now - totalElapsedMs,
+          endTime: now,
+          durationSeconds: elapsedSeconds,
+          sessionType: 'focus',
+          status: 'completed',
+        };
+        const inserted = await insertSessionIfNotExists(swSession);
+        if (inserted) {
+          setSessions((prev) => [swSession, ...prev]);
+        }
+      }
+    }
+
     const idle = createIdleTimer(
       current.sessionType,
       current.subjectId,
@@ -547,12 +698,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
     setTimer(idle);
     setRemainingSeconds(idle.totalDurationSeconds);
+    setStopwatchElapsedMs(0);
     await saveActiveTimerState(null);
   }, []);
 
   const skipBreak = useCallback(async () => {
     const current = timerRef.current;
-    if (current.sessionType === 'focus') return;
+    if (current.sessionType === 'focus' || current.sessionType === 'stopwatch') return;
     await cancelAllTimerNotifications();
     const idle = createIdleTimer(
       'focus',
@@ -688,6 +840,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       todayGoal,
       timer,
       remainingSeconds,
+      stopwatchElapsedMs,
       selectedSubject,
       goalJustReached,
       dismissGoalCelebration,
@@ -700,6 +853,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       stopTimer,
       resetTimer,
       skipBreak,
+      recordLap,
       addSubject,
       editSubject,
       removeSubject,
@@ -717,6 +871,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       todayGoal,
       timer,
       remainingSeconds,
+      stopwatchElapsedMs,
       selectedSubject,
       goalJustReached,
       dismissGoalCelebration,
@@ -729,6 +884,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       stopTimer,
       resetTimer,
       skipBreak,
+      recordLap,
       addSubject,
       editSubject,
       removeSubject,

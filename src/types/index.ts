@@ -1,4 +1,11 @@
-export type SessionType = 'focus' | 'short_break' | 'long_break';
+export type SessionType = 'focus' | 'short_break' | 'long_break' | 'stopwatch';
+
+export interface StopwatchLap {
+  id: string;
+  lapNumber: number;
+  elapsedMs: number;
+  splitMs: number;
+}
 
 export type SessionStatus = 'completed' | 'interrupted' | 'incomplete';
 
@@ -61,6 +68,8 @@ export interface ActiveTimerState {
   startedAtMs: number | null;
   endTimeMs: number | null;
   pausedRemainingMs: number | null;
+  elapsedBeforePauseMs?: number;
+  laps?: StopwatchLap[];
   completedFocusCountInCycle: number;
 }
 
