@@ -102,7 +102,7 @@ export function SessionDetailModal({
                   />
                 ) : null}
                 <Text style={[styles.value, { color: colors.textPrimary }]}>
-                  {session.subjectNameSnapshot ?? 'Unassigned'}
+                  {session.subjectNameSnapshot ?? 'Untagged'}
                 </Text>
               </View>
             </View>

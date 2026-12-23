@@ -32,7 +32,6 @@ export function HorizontalTickRuler({
           {DURATION_STEPS.map((m, idx) => {
             const isZero = m === 0;
             const isMajor = m % 15 === 0;
-            const isSelected = m === currentMinutes;
             return (
               <View
                 key={m}
@@ -43,9 +42,7 @@ export function HorizontalTickRuler({
                     styles.tickLine,
                     {
                       height: isZero ? 20 : isMajor ? 16 : 10,
-                      backgroundColor: isSelected
-                        ? colors.accent
-                        : isZero
+                      backgroundColor: isZero
                         ? colors.textPrimary
                         : isMajor
                         ? colors.textSecondary

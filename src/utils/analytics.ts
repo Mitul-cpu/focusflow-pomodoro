@@ -57,6 +57,14 @@ function isCompletedFocus(s: StudySession): boolean {
   return s.sessionType === 'focus' && s.status === 'completed';
 }
 
+function isFocusedSession(s: StudySession): boolean {
+  return (
+    s.sessionType === 'focus' &&
+    (s.status === 'completed' || s.status === 'interrupted') &&
+    s.durationSeconds > 0
+  );
+}
+
 function isBreak(s: StudySession): boolean {
   return (s.sessionType === 'short_break' || s.sessionType === 'long_break') && s.status === 'completed';
 }
@@ -66,11 +74,12 @@ export function computeTodayOverview(sessions: StudySession[], nowMs = Date.now(
   const end = getEndOfLocalDay(nowMs);
   const todaySessions = sessions.filter((s) => s.startTime >= start && s.startTime <= end);
 
+  const focused = todaySessions.filter(isFocusedSession);
   const completedFocus = todaySessions.filter(isCompletedFocus);
-  const totalFocusSeconds = completedFocus.reduce((acc, s) => acc + s.durationSeconds, 0);
+  const totalFocusSeconds = focused.reduce((acc, s) => acc + s.durationSeconds, 0);
   const completedFocusSessions = completedFocus.length;
   const averageSessionSeconds =
-    completedFocusSessions > 0 ? Math.round(totalFocusSeconds / completedFocusSessions) : 0;
+    focused.length > 0 ? Math.round(totalFocusSeconds / focused.length) : 0;
   const totalBreakSeconds = todaySessions
     .filter(isBreak)
     .reduce((acc, s) => acc + s.durationSeconds, 0);
@@ -86,7 +95,7 @@ export function computeTodayOverview(sessions: StudySession[], nowMs = Date.now(
 export function computeDailyStreak(sessions: StudySession[], nowMs = Date.now()): number {
   const focusDays = new Set<string>();
   for (const s of sessions) {
-    if (isCompletedFocus(s)) {
+    if (isFocusedSession(s)) {
       focusDays.add(getLocalDateKey(s.startTime));
     }
   }
@@ -125,7 +134,7 @@ export function computeWeeklyAnalytics(
     const dayEnd = getEndOfLocalDay(dayStart);
     const dayKey = getLocalDateKey(dayStart);
     const dayFocus = sessions.filter(
-      (s) => isCompletedFocus(s) && s.startTime >= dayStart && s.startTime <= dayEnd
+      (s) => isFocusedSession(s) && s.startTime >= dayStart && s.startTime <= dayEnd
     );
     const focusSeconds = dayFocus.reduce((acc, s) => acc + s.durationSeconds, 0);
     buckets.push({
@@ -181,7 +190,7 @@ export function computeMonthlyAnalytics(
     const dayStart = new Date(year, month, day, 0, 0, 0, 0).getTime();
     const dayEnd = new Date(year, month, day, 23, 59, 59, 999).getTime();
     const dayFocus = sessions.filter(
-      (s) => isCompletedFocus(s) && s.startTime >= dayStart && s.startTime <= dayEnd
+      (s) => isFocusedSession(s) && s.startTime >= dayStart && s.startTime <= dayEnd
     );
     const focusSeconds = dayFocus.reduce((acc, s) => acc + s.durationSeconds, 0);
     completedSessions += dayFocus.length;
@@ -204,7 +213,7 @@ export function computeMonthlyAnalytics(
   const prevMonthStart = new Date(year, month - 1, 1, 0, 0, 0, 0).getTime();
   const prevMonthEnd = monthStart - 1;
   const prevMonthFocus = sessions
-    .filter((s) => isCompletedFocus(s) && s.startTime >= prevMonthStart && s.startTime <= prevMonthEnd)
+    .filter((s) => isFocusedSession(s) && s.startTime >= prevMonthStart && s.startTime <= prevMonthEnd)
     .reduce((acc, s) => acc + s.durationSeconds, 0);
 
   const comparisonPercent =
@@ -236,7 +245,7 @@ export function computeYearlyAnalytics(
     const mStart = new Date(year, m, 1, 0, 0, 0, 0).getTime();
     const mEnd = new Date(year, m + 1, 0, 23, 59, 59, 999).getTime();
     const mFocus = sessions.filter(
-      (s) => isCompletedFocus(s) && s.startTime >= mStart && s.startTime <= mEnd
+      (s) => isFocusedSession(s) && s.startTime >= mStart && s.startTime <= mEnd
     );
     const focusSeconds = mFocus.reduce((acc, s) => acc + s.durationSeconds, 0);
     buckets.push({
@@ -318,14 +327,14 @@ export function computeSubjectStats(
 
   let grandTotalSeconds = 0;
   for (const s of sessions) {
-    if (!isCompletedFocus(s)) continue;
+    if (!isFocusedSession(s)) continue;
     grandTotalSeconds += s.durationSeconds;
 
-    const key = s.subjectId ?? `unassigned:${s.subjectNameSnapshot ?? 'General'}`;
+    const key = s.subjectId ?? `untagged:${s.subjectNameSnapshot ?? 'Untagged'}`;
     const liveSubj = s.subjectId ? subjectMap.get(s.subjectId) : undefined;
     const existing = statsMap.get(key) ?? {
       subjectId: s.subjectId,
-      name: liveSubj?.name ?? s.subjectNameSnapshot ?? 'Unassigned',
+      name: liveSubj?.name ?? s.subjectNameSnapshot ?? 'Untagged',
       color: liveSubj?.color ?? s.subjectColorSnapshot ?? '#9299A5',
       totalSeconds: 0,
       completedSessions: 0,

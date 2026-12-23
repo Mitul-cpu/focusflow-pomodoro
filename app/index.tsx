@@ -47,19 +47,24 @@ export default function FocusHomeScreen() {
   const [subjectModalOpen, setSubjectModalOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isAdjusting, setIsAdjusting] = useState(false);
+  const [previewMinutes, setPreviewMinutes] = useState<number | null>(null);
 
   const surroundOpacity = useRef(new Animated.Value(1)).current;
 
   const handleAdjustingChange = (adjusting: boolean) => {
     setIsAdjusting(adjusting);
+    if (!adjusting) {
+      setPreviewMinutes(null);
+    }
     Animated.timing(surroundOpacity, {
-      toValue: adjusting ? 0.22 : 1,
+      toValue: adjusting ? 0.25 : 1,
       duration: 180,
       useNativeDriver: true,
     }).start();
   };
 
   const handleCommitMinutes = async (minutes: number) => {
+    setPreviewMinutes(null);
     if (minutes === 0) {
       setSessionMode('stopwatch');
       return;
@@ -87,13 +92,31 @@ export default function FocusHomeScreen() {
 
   const selectedDurationMinutes = isStopwatch ? 0 : settings.focusDurationMinutes;
 
-  const modeLabel = isStopwatch
-    ? 'Stopwatch'
-    : timer.sessionType === 'short_break'
-    ? 'Short break'
-    : timer.sessionType === 'long_break'
-    ? 'Long break'
-    : '';
+  const ringMode: 'timer' | 'stopwatch' =
+    isAdjusting && previewMinutes !== null
+      ? previewMinutes === 0
+        ? 'stopwatch'
+        : 'timer'
+      : isStopwatch
+      ? 'stopwatch'
+      : 'timer';
+
+  const liveRemainingSeconds =
+    isAdjusting && previewMinutes !== null && previewMinutes > 0
+      ? previewMinutes * 60
+      : remainingSeconds;
+
+  const liveStopwatchMs =
+    isAdjusting && previewMinutes === 0 ? 0 : stopwatchElapsedMs;
+
+  const modeLabel =
+    ringMode === 'stopwatch'
+      ? 'Stopwatch'
+      : timer.sessionType === 'short_break'
+      ? 'Short break'
+      : timer.sessionType === 'long_break'
+      ? 'Long break'
+      : '';
 
   const primaryLabel = isIdle
     ? isStopwatch
@@ -161,6 +184,11 @@ export default function FocusHomeScreen() {
             { opacity: pressed ? 0.65 : 1 },
           ]}
         >
+          {selectedSubject ? (
+            <View
+              style={[styles.tagColorDot, { backgroundColor: selectedSubject.color }]}
+            />
+          ) : null}
           <Text
             style={[
               styles.tagText,
@@ -173,9 +201,10 @@ export default function FocusHomeScreen() {
           >
             {selectedSubject ? selectedSubject.name : 'Select a tag'}
           </Text>
-          {!selectedSubject ? (
-            <ChevronRight size={15} color={colors.textSecondary} />
-          ) : null}
+          <ChevronRight
+            size={15}
+            color={selectedSubject ? colors.textPrimary : colors.textSecondary}
+          />
         </Pressable>
 
         <TextInput
@@ -194,14 +223,14 @@ export default function FocusHomeScreen() {
         />
       </Animated.View>
 
-      {/* Center Ring Indicator (no horizontal scroller inside) */}
-      <Animated.View style={[styles.heroCenter, { opacity: surroundOpacity }]}>
+      {/* Center Ring Indicator (clearly visible while adjusting, updates live) */}
+      <View style={styles.heroCenter}>
         <GlassTimerOrb
           size={ringSize}
-          mode={isStopwatch ? 'stopwatch' : 'timer'}
-          progress={progress}
-          remainingSeconds={remainingSeconds}
-          stopwatchElapsedMs={stopwatchElapsedMs}
+          mode={ringMode}
+          progress={isAdjusting ? 0 : progress}
+          remainingSeconds={liveRemainingSeconds}
+          stopwatchElapsedMs={liveStopwatchMs}
           laps={laps}
         />
 
@@ -228,15 +257,16 @@ export default function FocusHomeScreen() {
             </ScrollView>
           </View>
         ) : null}
-      </Animated.View>
+      </View>
 
-      {/* Bottom Area: Duration Number + >1s Hold Ambient Scroller ABOVE Start Button */}
+      {/* Bottom Area: Hold 1s Trigger + Ambient Scroller ABOVE Start Button */}
       <View style={styles.bottomArea}>
         {isIdle && !isBreak ? (
           <DurationHoldControl
             selectedMinutes={selectedDurationMinutes}
             enabled={isIdle && !isBreak}
             onAdjustingChange={handleAdjustingChange}
+            onPreviewMinutes={setPreviewMinutes}
             onCommitMinutes={handleCommitMinutes}
           />
         ) : null}
@@ -414,11 +444,18 @@ const styles = StyleSheet.create({
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 8,
     paddingRight: 8,
+    maxWidth: '100%',
+  },
+  tagColorDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   tagText: {
     fontSize: 15,
+    flexShrink: 1,
   },
   titleInput: {
     width: '100%',

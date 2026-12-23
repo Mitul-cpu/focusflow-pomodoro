@@ -11,6 +11,23 @@ interface FocusBarChartProps {
   width?: number;
 }
 
+function getNiceMaxSeconds(rawMax: number): number {
+  const steps = [
+    1800, // 30m
+    3600, // 1h
+    7200, // 2h
+    10800, // 3h
+    14400, // 4h
+    21600, // 6h
+    28800, // 8h
+    36000, // 10h
+  ];
+  for (const s of steps) {
+    if (rawMax <= s) return s;
+  }
+  return Math.ceil(rawMax / 7200) * 7200;
+}
+
 export function FocusBarChart({
   buckets,
   height = 160,
@@ -22,13 +39,11 @@ export function FocusBarChart({
     return null;
   }
 
-  const maxSeconds = Math.max(
-    3600,
-    ...buckets.map((b) => b.focusSeconds)
-  );
+  const rawMax = Math.max(1800, ...buckets.map((b) => b.focusSeconds));
+  const maxSeconds = getNiceMaxSeconds(rawMax);
   const topPadding = 16;
   const bottomPadding = 26;
-  const leftPadding = 34;
+  const leftPadding = 44;
   const rightPadding = 8;
   const chartWidth = Math.max(100, width - leftPadding - rightPadding);
   const chartHeight = Math.max(60, height - topPadding - bottomPadding);
@@ -44,7 +59,7 @@ export function FocusBarChart({
         {gridLines.map((ratio) => {
           const y = topPadding + chartHeight * (1 - ratio);
           const valLabel =
-            ratio === 0 ? '0h' : formatHoursDecimal(maxSeconds * ratio);
+            ratio === 0 ? '0m' : formatHoursDecimal(maxSeconds * ratio);
           return (
             <React.Fragment key={ratio}>
               <Line

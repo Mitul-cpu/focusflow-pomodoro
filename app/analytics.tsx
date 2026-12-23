@@ -114,7 +114,7 @@ export default function AnalyticsAndHistoryScreen() {
       }
 
       if (q) {
-        const subjectName = (s.subjectNameSnapshot ?? 'Unassigned').toLowerCase();
+        const subjectName = (s.subjectNameSnapshot ?? 'Untagged').toLowerCase();
         const titleStr = (s.title ?? '').toLowerCase();
         const typeStr = s.sessionType.replace('_', ' ').toLowerCase();
         const statusStr = s.status.toLowerCase();
@@ -216,7 +216,7 @@ export default function AnalyticsAndHistoryScreen() {
           <ArrowLeft size={20} color={colors.textPrimary} />
         </Pressable>
         <Text style={[styles.screenTitle, { color: colors.textPrimary }]}>
-          {sectionTab === 'analytics' ? 'Analytics' : 'History'}
+          Activity
         </Text>
       </View>
 
@@ -563,8 +563,8 @@ export default function AnalyticsAndHistoryScreen() {
             ) : null}
           </View>
 
-          {/* Date Filters (clean flat tabs, no circle border pills) */}
-          <View style={styles.filterRowWrap}>
+          {/* Date Filters (one single row) */}
+          <View style={styles.dateFilterRow}>
             {DATE_FILTERS.map((df) => {
               const active = dateFilter === df.key;
               return (
@@ -572,7 +572,7 @@ export default function AnalyticsAndHistoryScreen() {
                   key={df.key}
                   onPress={() => setDateFilter(df.key)}
                   style={[
-                    styles.filterTab,
+                    styles.dateFilterTab,
                     {
                       backgroundColor: active ? colors.accent : colors.card,
                     },
@@ -586,6 +586,7 @@ export default function AnalyticsAndHistoryScreen() {
                         fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
                       },
                     ]}
+                    numberOfLines={1}
                   >
                     {df.label}
                   </Text>
@@ -594,8 +595,13 @@ export default function AnalyticsAndHistoryScreen() {
             })}
           </View>
 
-          {/* Tag Filters (wrapping onto multiple lines cleanly) */}
-          <View style={styles.filterRowWrap}>
+          {/* Tag Chips (one horizontally scrolling row) */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.tagScroll}
+            contentContainerStyle={styles.tagScrollContent}
+          >
             <Pressable
               onPress={() => setSubjectFilter('all')}
               style={[
@@ -641,13 +647,14 @@ export default function AnalyticsAndHistoryScreen() {
                         fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
                       },
                     ]}
+                    numberOfLines={1}
                   >
                     {subj.name}
                   </Text>
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
 
           <Text style={[styles.countLabel, { color: colors.textSecondary }]}>
             {filteredSessions.length}{' '}
@@ -969,11 +976,27 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_400Regular',
     paddingVertical: 8,
   },
-  filterRowWrap: {
+  dateFilterRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
     marginBottom: 8,
+  },
+  dateFilterTab: {
+    flex: 1,
+    minHeight: 40,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tagScroll: {
+    flexGrow: 0,
+    marginBottom: 8,
+  },
+  tagScrollContent: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
   },
   filterTab: {
     minHeight: 40,

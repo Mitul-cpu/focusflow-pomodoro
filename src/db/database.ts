@@ -50,6 +50,10 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
   return db;
 }
 
+export function normalizeTagName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
@@ -117,6 +121,44 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       ['__initialized_v1', 'true']
     );
   }
+
+  // Safely merge any existing duplicate tags (case- and whitespace-insensitive) without losing sessions
+  await mergeDuplicateSubjects(db);
+}
+
+async function mergeDuplicateSubjects(db: SQLite.SQLiteDatabase): Promise<void> {
+  const rows = await db.getAllAsync<{
+    id: string;
+    name: string;
+    color: string;
+    created_at: number;
+  }>('SELECT id, name, color, created_at FROM Subjects ORDER BY created_at ASC');
+
+  const canonicalByKey = new Map<string, { id: string; name: string; color: string }>();
+  const duplicates: Array<{ dupId: string; canonical: { id: string; name: string; color: string } }> = [];
+
+  for (const row of rows) {
+    const key = normalizeTagName(row.name);
+    if (!key) continue;
+    const existing = canonicalByKey.get(key);
+    if (!existing) {
+      canonicalByKey.set(key, { id: row.id, name: row.name.trim(), color: row.color });
+    } else {
+      duplicates.push({ dupId: row.id, canonical: existing });
+    }
+  }
+
+  if (duplicates.length === 0) return;
+
+  await db.withTransactionAsync(async () => {
+    for (const { dupId, canonical } of duplicates) {
+      await db.runAsync(
+        'UPDATE Sessions SET subject_id = ?, subject_name_snapshot = ?, subject_color_snapshot = ? WHERE subject_id = ?',
+        [canonical.id, canonical.name, canonical.color, dupId]
+      );
+      await db.runAsync('DELETE FROM Subjects WHERE id = ?', [dupId]);
+    }
+  });
 }
 
 // --- Subjects ---
@@ -139,9 +181,20 @@ export async function getAllSubjects(): Promise<Subject[]> {
 
 export async function createSubject(name: string, color: string): Promise<Subject> {
   const db = await getDb();
+  const trimmed = name.trim().replace(/\s+/g, ' ');
+  const norm = normalizeTagName(trimmed);
+  if (!norm) {
+    throw new Error('Tag name cannot be empty.');
+  }
+
+  const existing = await getAllSubjects();
+  if (existing.some((s) => normalizeTagName(s.name) === norm)) {
+    throw new Error('A tag with this name already exists.');
+  }
+
   const subject: Subject = {
     id: generateId('subj'),
-    name: name.trim(),
+    name: trimmed,
     color,
     createdAt: Date.now(),
   };
@@ -154,7 +207,17 @@ export async function createSubject(name: string, color: string): Promise<Subjec
 
 export async function updateSubject(id: string, name: string, color: string): Promise<void> {
   const db = await getDb();
-  const trimmed = name.trim();
+  const trimmed = name.trim().replace(/\s+/g, ' ');
+  const norm = normalizeTagName(trimmed);
+  if (!norm) {
+    throw new Error('Tag name cannot be empty.');
+  }
+
+  const existing = await getAllSubjects();
+  if (existing.some((s) => s.id !== id && normalizeTagName(s.name) === norm)) {
+    throw new Error('A tag with this name already exists.');
+  }
+
   await db.runAsync('UPDATE Subjects SET name = ?, color = ? WHERE id = ?', [
     trimmed,
     color,
@@ -441,7 +504,7 @@ export function buildSessionsCsv(sessions: StudySession[]): string {
     escape(getLocalDateKey(s.startTime)),
     escape(new Date(s.startTime).toISOString()),
     escape(new Date(s.endTime).toISOString()),
-    escape(s.subjectNameSnapshot ?? 'Unassigned'),
+    escape(s.subjectNameSnapshot ?? 'Untagged'),
     escape(s.sessionType),
     String(s.durationSeconds),
     escape(s.status),

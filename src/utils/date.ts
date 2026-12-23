@@ -83,10 +83,10 @@ export function formatDuration(totalSeconds: number): string {
 }
 
 export function formatHoursDecimal(totalSeconds: number): string {
-  const hours = totalSeconds / 3600;
-  if (hours < 0.1 && totalSeconds > 0) {
-    return '<0.1h';
+  if (totalSeconds < 3600) {
+    return formatDuration(totalSeconds);
   }
+  const hours = totalSeconds / 3600;
   return `${hours.toFixed(1)}h`;
 }
 

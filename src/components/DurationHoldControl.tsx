@@ -14,12 +14,12 @@ import {
   TICK_SPACING,
 } from '@/components/HorizontalTickRuler';
 import { useTheme } from '@/theme/ThemeContext';
-import { formatTimerClock } from '@/utils/date';
 
 interface DurationHoldControlProps {
   selectedMinutes: number; // 0 = Stopwatch, 5..120 = Timer
   enabled: boolean;
   onAdjustingChange: (adjusting: boolean) => void;
+  onPreviewMinutes: (minutes: number) => void;
   onCommitMinutes: (minutes: number) => void;
 }
 
@@ -27,6 +27,7 @@ export function DurationHoldControl({
   selectedMinutes,
   enabled,
   onAdjustingChange,
+  onPreviewMinutes,
   onCommitMinutes,
 }: DurationHoldControlProps) {
   const { colors } = useTheme();
@@ -43,6 +44,9 @@ export function DurationHoldControl({
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
 
+  const onPreviewRef = useRef(onPreviewMinutes);
+  onPreviewRef.current = onPreviewMinutes;
+
   const currentIdx = Math.max(0, DURATION_STEPS.indexOf(selectedMinutes));
 
   useEffect(() => {
@@ -56,10 +60,12 @@ export function DurationHoldControl({
     adjustingRef.current = true;
     startIndexRef.current = currentIdx;
     lastIndexRef.current = currentIdx;
-    setPreviewMinutes(DURATION_STEPS[currentIdx]);
+    const initialMin = DURATION_STEPS[currentIdx];
+    setPreviewMinutes(initialMin);
     setSubOffsetPx(0);
     setIsAdjusting(true);
     onAdjustingChange(true);
+    onPreviewRef.current(initialMin);
 
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -101,7 +107,6 @@ export function DurationHoldControl({
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
         if (!enabledRef.current) return;
-        // Require holding for > 1 second (1050ms) to open ambient scroller
         holdTimerRef.current = setTimeout(() => {
           enterAdjust();
         }, 1050);
@@ -118,7 +123,9 @@ export function DurationHoldControl({
 
         if (snappedIdx !== lastIndexRef.current) {
           lastIndexRef.current = snappedIdx;
-          setPreviewMinutes(DURATION_STEPS[snappedIdx]);
+          const nextMin = DURATION_STEPS[snappedIdx];
+          setPreviewMinutes(nextMin);
+          onPreviewRef.current(nextMin);
           if (Platform.OS !== 'web') {
             Haptics.selectionAsync().catch(() => {});
           }
@@ -136,8 +143,6 @@ export function DurationHoldControl({
   ).current;
 
   const displayMinutes = isAdjusting ? previewMinutes : selectedMinutes;
-  const labelText =
-    displayMinutes === 0 ? '00:00' : formatTimerClock(displayMinutes * 60);
 
   return (
     <View
@@ -149,26 +154,6 @@ export function DurationHoldControl({
           : null,
       ]}
     >
-      <View style={styles.numberArea}>
-        <Text
-          style={[
-            styles.numberText,
-            {
-              color: isAdjusting ? colors.accent : colors.textPrimary,
-            },
-          ]}
-        >
-          {labelText}
-        </Text>
-        <Text style={[styles.subHint, { color: colors.textSecondary }]}>
-          {isAdjusting
-            ? displayMinutes === 0
-              ? 'Stopwatch'
-              : 'Focus timer'
-            : 'Hold 1s to adjust'}
-        </Text>
-      </View>
-
       {isAdjusting ? (
         <Animated.View style={[styles.scrollerBox, { opacity: fadeAnim }]}>
           <HorizontalTickRuler
@@ -176,8 +161,17 @@ export function DurationHoldControl({
             dragOffsetPx={subOffsetPx}
             width={248}
           />
+          <Text style={[styles.modeHint, { color: colors.accent }]}>
+            {displayMinutes === 0 ? 'Stopwatch' : 'Focus timer'}
+          </Text>
         </Animated.View>
-      ) : null}
+      ) : (
+        <View style={styles.hintTouch}>
+          <Text style={[styles.subHint, { color: colors.textSecondary }]}>
+            Hold 1s to set time
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -186,27 +180,25 @@ const styles = StyleSheet.create({
   wrapper: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 14,
-    minHeight: 48,
+    marginBottom: 10,
+    minHeight: 44,
   },
-  numberArea: {
-    alignItems: 'center',
-    justifyContent: 'center',
+  hintTouch: {
     minHeight: 44,
     paddingHorizontal: 18,
-  },
-  numberText: {
-    fontSize: 20,
-    fontFamily: 'Inter_600SemiBold',
-    fontVariant: ['tabular-nums'],
-    letterSpacing: -0.3,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   subHint: {
-    fontSize: 11,
+    fontSize: 12,
     fontFamily: 'Inter_400Regular',
-    marginTop: 2,
   },
   scrollerBox: {
-    marginTop: 6,
+    alignItems: 'center',
+    gap: 4,
+  },
+  modeHint: {
+    fontSize: 11,
+    fontFamily: 'Inter_500Medium',
   },
 });

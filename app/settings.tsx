@@ -29,7 +29,7 @@ import { ConfirmModal } from '@/components/ConfirmModal';
 import { SubjectPickerModal } from '@/components/SubjectPickerModal';
 import { ToggleButton } from '@/components/ToggleButton';
 import { useApp } from '@/context/AppContext';
-import { buildSessionsCsv, exportDatabaseBackup } from '@/db/database';
+import { buildSessionsCsv, exportDatabaseBackup, normalizeTagName } from '@/db/database';
 import { ACCENT_OPTIONS, SUBJECT_COLOR_SWATCHES } from '@/theme/colors';
 import { useTheme } from '@/theme/ThemeContext';
 import { BackupPayload, Subject, ThemeMode, WeekStartDay } from '@/types';
@@ -96,6 +96,7 @@ export default function SettingsScreen() {
   const [editingTag, setEditingTag] = useState<Subject | null>(null);
   const [tagNameInput, setTagNameInput] = useState('');
   const [tagColorInput, setTagColorInput] = useState(SUBJECT_COLOR_SWATCHES[0]);
+  const [tagError, setTagError] = useState<string | null>(null);
   const [deleteTagTarget, setDeleteTagTarget] = useState<Subject | null>(null);
 
   useEffect(() => {
@@ -230,14 +231,31 @@ export default function SettingsScreen() {
   };
 
   const handleSaveTag = async () => {
-    const trimmed = tagNameInput.trim();
-    if (!trimmed) return;
-    if (tagFormMode === 'create') {
-      await addSubject(trimmed, tagColorInput);
-    } else if (tagFormMode === 'edit' && editingTag) {
-      await editSubject(editingTag.id, trimmed, tagColorInput);
+    const trimmed = tagNameInput.trim().replace(/\s+/g, ' ');
+    const norm = normalizeTagName(trimmed);
+    if (!norm) return;
+
+    const dup = subjects.some(
+      (s) =>
+        normalizeTagName(s.name) === norm &&
+        (tagFormMode === 'create' || s.id !== editingTag?.id)
+    );
+    if (dup) {
+      setTagError('A tag with this name already exists.');
+      return;
     }
-    setTagFormMode('none');
+
+    try {
+      setTagError(null);
+      if (tagFormMode === 'create') {
+        await addSubject(trimmed, tagColorInput);
+      } else if (tagFormMode === 'edit' && editingTag) {
+        await editSubject(editingTag.id, trimmed, tagColorInput);
+      }
+      setTagFormMode('none');
+    } catch (e) {
+      setTagError(e instanceof Error ? e.message : 'Could not save tag.');
+    }
   };
 
   const StepperRow = ({
@@ -626,6 +644,7 @@ export default function SettingsScreen() {
                   setEditingTag(null);
                   setTagNameInput('');
                   setTagColorInput(SUBJECT_COLOR_SWATCHES[0]);
+                  setTagError(null);
                   setTagFormMode('create');
                 }}
                 style={({ pressed }) => [
@@ -696,7 +715,10 @@ export default function SettingsScreen() {
               </Text>
               <TextInput
                 value={tagNameInput}
-                onChangeText={setTagNameInput}
+                onChangeText={(t) => {
+                  setTagNameInput(t);
+                  if (tagError) setTagError(null);
+                }}
                 placeholder="e.g. GS1"
                 placeholderTextColor={colors.textMuted}
                 autoFocus
@@ -709,6 +731,11 @@ export default function SettingsScreen() {
                   },
                 ]}
               />
+              {tagError ? (
+                <Text style={{ color: colors.danger, fontSize: 12, marginTop: 6, fontFamily: 'Inter_500Medium' }}>
+                  {tagError}
+                </Text>
+              ) : null}
 
               <Text
                 style={[

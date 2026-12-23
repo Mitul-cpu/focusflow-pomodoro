@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Check, X } from 'lucide-react-native';
@@ -27,6 +28,8 @@ export function SubjectPickerModal({
 }: SubjectPickerModalProps) {
   const { colors } = useTheme();
   const { subjects } = useApp();
+  const { height } = useWindowDimensions();
+  const maxDialogHeight = Math.round(height * 0.7);
 
   const scaleAnim = useRef(new Animated.Value(0.92)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
@@ -58,13 +61,18 @@ export function SubjectPickerModal({
           style={[
             styles.dialog,
             {
+              maxHeight: maxDialogHeight,
               backgroundColor: colors.card,
               opacity: opacityAnim,
               transform: [{ scale: scaleAnim }],
             },
           ]}
         >
-          <Pressable onPress={(e) => e.stopPropagation()}>
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            style={styles.dialogInner}
+          >
+            {/* Fixed Title Header */}
             <View style={[styles.header, { borderBottomColor: colors.border }]}>
               <Text style={[styles.title, { color: colors.textPrimary }]}>
                 Select a tag
@@ -78,7 +86,12 @@ export function SubjectPickerModal({
               </Pressable>
             </View>
 
-            <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+            {/* Scrollable Tag List */}
+            <ScrollView
+              style={styles.list}
+              showsVerticalScrollIndicator
+              bounces={false}
+            >
               {subjects.length === 0 ? (
                 <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
                   No tags available. Add tags in Settings.
@@ -86,7 +99,7 @@ export function SubjectPickerModal({
               ) : (
                 subjects.map((subj, idx) => {
                   const isSelected = subj.id === selectedSubjectId;
-                  const isLast = idx === subjects.length - 1 && !selectedSubjectId;
+                  const isLast = idx === subjects.length - 1;
                   return (
                     <Pressable
                       key={subj.id}
@@ -103,43 +116,52 @@ export function SubjectPickerModal({
                         { opacity: pressed ? 0.7 : 1 },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.rowText,
-                          {
-                            color: isSelected ? colors.accent : colors.textPrimary,
-                            fontFamily: isSelected
-                              ? 'Inter_600SemiBold'
-                              : 'Inter_500Medium',
-                          },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {subj.name}
-                      </Text>
+                      <View style={styles.rowLeft}>
+                        <View
+                          style={[styles.colorDot, { backgroundColor: subj.color }]}
+                        />
+                        <Text
+                          style={[
+                            styles.rowText,
+                            {
+                              color: isSelected ? colors.accent : colors.textPrimary,
+                              fontFamily: isSelected
+                                ? 'Inter_600SemiBold'
+                                : 'Inter_500Medium',
+                            },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {subj.name}
+                        </Text>
+                      </View>
                       {isSelected ? <Check size={16} color={colors.accent} /> : null}
                     </Pressable>
                   );
                 })
               )}
-
-              {selectedSubjectId ? (
-                <Pressable
-                  onPress={() => {
-                    onSelect(null);
-                    onClose();
-                  }}
-                  style={({ pressed }) => [
-                    styles.row,
-                    { opacity: pressed ? 0.7 : 1 },
-                  ]}
-                >
-                  <Text style={[styles.clearText, { color: colors.textSecondary }]}>
-                    Clear selection
-                  </Text>
-                </Pressable>
-              ) : null}
             </ScrollView>
+
+            {/* Fixed Clear Selection Footer */}
+            {selectedSubjectId ? (
+              <Pressable
+                onPress={() => {
+                  onSelect(null);
+                  onClose();
+                }}
+                style={({ pressed }) => [
+                  styles.footerBtn,
+                  {
+                    borderTopColor: colors.border,
+                    opacity: pressed ? 0.7 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.clearText, { color: colors.textSecondary }]}>
+                  Clear selection
+                </Text>
+              </Pressable>
+            ) : null}
           </Pressable>
         </Animated.View>
       </Pressable>
@@ -157,14 +179,19 @@ const styles = StyleSheet.create({
   },
   dialog: {
     width: 280,
-    maxHeight: '65%',
     borderRadius: 16,
-    padding: 16,
+    overflow: 'hidden',
+  },
+  dialogInner: {
+    maxHeight: '100%',
+    flexShrink: 1,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 12,
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
@@ -180,21 +207,39 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   list: {
-    marginTop: 4,
+    flexShrink: 1,
+    paddingHorizontal: 16,
   },
   row: {
     minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 4,
+    gap: 10,
+  },
+  rowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  colorDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   rowText: {
     fontSize: 15,
     flex: 1,
   },
+  footerBtn: {
+    minHeight: 46,
+    paddingHorizontal: 16,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'center',
+  },
   clearText: {
-    fontSize: 13,
+    fontSize: 14,
     fontFamily: 'Inter_500Medium',
   },
   emptyText: {
