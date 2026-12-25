@@ -8,6 +8,7 @@ export const DURATION_STEPS = [
   100, 105, 110, 115, 120,
 ];
 export const TICK_SPACING = 22;
+export const INDICATOR_RED = '#FF453A';
 
 interface HorizontalTickRulerProps {
   currentMinutes: number;
@@ -18,7 +19,7 @@ interface HorizontalTickRulerProps {
 export function HorizontalTickRuler({
   currentMinutes,
   dragOffsetPx = 0,
-  width = 240,
+  width = 248,
 }: HorizontalTickRulerProps) {
   const { colors } = useTheme();
   const activeIndex = Math.max(0, DURATION_STEPS.indexOf(currentMinutes));
@@ -77,8 +78,9 @@ export function HorizontalTickRuler({
         </Svg>
       </View>
 
+      {/* Single red vertical scale center marker */}
       <View
-        style={[styles.centerIndicator, { backgroundColor: colors.accent }]}
+        style={[styles.centerIndicator, { backgroundColor: INDICATOR_RED }]}
         pointerEvents="none"
       />
     </View>
@@ -117,8 +119,8 @@ const styles = StyleSheet.create({
   },
   centerIndicator: {
     position: 'absolute',
-    width: 2,
+    width: 2.5,
     height: 26,
-    borderRadius: 1,
+    borderRadius: 1.25,
   },
 });

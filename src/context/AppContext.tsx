@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState, AppStateStatus } from 'react-native';
+import { AppState, AppStateStatus, View } from 'react-native';
 import {
   clearAllData,
   createSubject,
@@ -18,14 +18,17 @@ import {
   getAllSessions,
   getAllSubjects,
   getDailyGoalForDate,
+  getSavedColors,
   getSettings,
   insertSessionIfNotExists,
   restoreDatabaseBackup,
   saveActiveTimerState,
+  saveSavedColors,
   saveSettings,
   updateSubject,
   upsertDailyGoal,
 } from '@/db/database';
+import { DEFAULT_SAVED_COLORS } from '@/theme/colors';
 import { ThemeProvider } from '@/theme/ThemeContext';
 import {
   ActiveTimerState,
@@ -50,12 +53,16 @@ interface AppContextValue {
   sessions: StudySession[];
   settings: AppSettings;
   todayGoal: DailyGoal;
+  savedColors: string[];
   timer: ActiveTimerState;
   remainingSeconds: number;
   stopwatchElapsedMs: number;
   selectedSubject: Subject | null;
   goalJustReached: boolean;
+  toastMessage: string | null;
+  showToast: (message: string) => void;
   dismissGoalCelebration: () => void;
+  appRootRef: React.RefObject<React.ComponentRef<typeof View> | null>;
 
   // Timer controls
   setSessionMode: (mode: SessionType) => void;
@@ -76,6 +83,8 @@ interface AppContextValue {
   removeSession: (id: string) => Promise<void>;
   updateAppSettings: (partial: Partial<AppSettings>) => Promise<void>;
   updateTodayGoal: (targetSeconds: number) => Promise<void>;
+  addSavedColor: (color: string) => Promise<boolean>;
+  removeSavedColor: (color: string) => Promise<void>;
   restoreFromBackup: (payload: BackupPayload) => Promise<void>;
   wipeAllData: () => Promise<void>;
 }
@@ -120,6 +129,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     date: getLocalDateKey(Date.now()),
     targetSeconds: DEFAULT_SETTINGS.dailyGoalSeconds,
   });
+  const [savedColors, setSavedColors] = useState<string[]>([...DEFAULT_SAVED_COLORS]);
   const [timer, setTimer] = useState<ActiveTimerState>(() =>
     createIdleTimer('focus', null, DEFAULT_SETTINGS)
   );
@@ -128,6 +138,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const [stopwatchElapsedMs, setStopwatchElapsedMs] = useState<number>(0);
   const [goalJustReached, setGoalJustReached] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const appRootRef = useRef<React.ComponentRef<typeof View> | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+    }, 2800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const timerRef = useRef(timer);
   timerRef.current = timer;
@@ -139,6 +171,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   sessionsRef.current = sessions;
   const todayGoalRef = useRef(todayGoal);
   todayGoalRef.current = todayGoal;
+  const savedColorsRef = useRef(savedColors);
+  savedColorsRef.current = savedColors;
 
   const completingIdsRef = useRef<Set<string>>(new Set());
 
@@ -215,6 +249,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
       }
 
+      if (inserted) {
+        const msg =
+          completedTimer.sessionType === 'focus'
+            ? subject?.name
+              ? `${subject.name} session completed`
+              : 'Focus session completed'
+            : completedTimer.sessionType === 'short_break'
+            ? 'Short break finished'
+            : 'Long break finished';
+        showToast(msg);
+      }
+
       // Transition to next mode
       let nextMode: SessionType = 'focus';
       let nextCycleCount = completedTimer.completedFocusCountInCycle;
@@ -275,13 +321,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         await setupNotificationsAsync();
-        const [loadedSubjects, loadedSessions, loadedSettings, loadedActiveTimer] =
-          await Promise.all([
-            getAllSubjects(),
-            getAllSessions(),
-            getSettings(),
-            getActiveTimerState(),
-          ]);
+        const [
+          loadedSubjects,
+          loadedSessions,
+          loadedSettings,
+          loadedActiveTimer,
+          loadedSavedColors,
+        ] = await Promise.all([
+          getAllSubjects(),
+          getAllSessions(),
+          getSettings(),
+          getActiveTimerState(),
+          getSavedColors(),
+        ]);
 
         const todayKey = getLocalDateKey(Date.now());
         const loadedGoal = await getDailyGoalForDate(
@@ -302,6 +354,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setSessions(loadedSessions);
         setSettings(loadedSettings);
         setTodayGoal(loadedGoal);
+        setSavedColors(loadedSavedColors);
 
         if (loadedActiveTimer) {
           if (loadedActiveTimer.sessionType === 'stopwatch') {
@@ -430,6 +483,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         timerRef.current.completedFocusCountInCycle
       );
       next.title = timerRef.current.title ?? null;
+      timerRef.current = next;
       setTimer(next);
       setRemainingSeconds(next.totalDurationSeconds);
       setStopwatchElapsedMs(0);
@@ -640,7 +694,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const inserted = await insertSessionIfNotExists(interruptedSession);
       if (inserted) {
         setSessions((prev) => [interruptedSession, ...prev]);
+        showToast('Session stopped and saved');
       }
+    } else {
+      showToast('Session stopped');
     }
 
     const idle = createIdleTimer(
@@ -653,7 +710,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRemainingSeconds(idle.totalDurationSeconds);
     setStopwatchElapsedMs(0);
     await saveActiveTimerState(null);
-  }, []);
+  }, [showToast]);
 
   const resetTimer = useCallback(async () => {
     const current = timerRef.current;
@@ -686,7 +743,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const inserted = await insertSessionIfNotExists(swSession);
         if (inserted) {
           setSessions((prev) => [swSession, ...prev]);
+          showToast('Stopwatch session saved');
         }
+      } else if (totalElapsedMs > 0) {
+        showToast('Stopwatch reset');
       }
     }
 
@@ -700,7 +760,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRemainingSeconds(idle.totalDurationSeconds);
     setStopwatchElapsedMs(0);
     await saveActiveTimerState(null);
-  }, []);
+  }, [showToast]);
 
   const skipBreak = useCallback(async () => {
     const current = timerRef.current;
@@ -715,49 +775,65 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTimer(idle);
     setRemainingSeconds(idle.totalDurationSeconds);
     await saveActiveTimerState(null);
-  }, []);
+    showToast('Break skipped');
+  }, [showToast]);
 
   // --- CRUD ---
 
-  const addSubject = useCallback(async (name: string, color: string): Promise<Subject> => {
-    const created = await createSubject(name, color);
-    setSubjects((prev) => [...prev, created]);
-    return created;
-  }, []);
+  const addSubject = useCallback(
+    async (name: string, color: string): Promise<Subject> => {
+      const created = await createSubject(name, color);
+      setSubjects((prev) => [...prev, created]);
+      showToast(`Tag "${created.name}" created`);
+      return created;
+    },
+    [showToast]
+  );
 
-  const editSubject = useCallback(async (id: string, name: string, color: string) => {
-    await updateSubject(id, name, color);
-    const trimmed = name.trim();
-    setSubjects((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, name: trimmed, color } : s))
-    );
-    setSessions((prev) =>
-      prev.map((sess) =>
-        sess.subjectId === id
-          ? { ...sess, subjectNameSnapshot: trimmed, subjectColorSnapshot: color }
-          : sess
-      )
-    );
-  }, []);
+  const editSubject = useCallback(
+    async (id: string, name: string, color: string) => {
+      await updateSubject(id, name, color);
+      const trimmed = name.trim().replace(/\s+/g, ' ');
+      setSubjects((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, name: trimmed, color } : s))
+      );
+      setSessions((prev) =>
+        prev.map((sess) =>
+          sess.subjectId === id
+            ? { ...sess, subjectNameSnapshot: trimmed, subjectColorSnapshot: color }
+            : sess
+        )
+      );
+      showToast(`Tag "${trimmed}" updated`);
+    },
+    [showToast]
+  );
 
-  const removeSubject = useCallback(async (id: string) => {
-    await deleteSubject(id);
-    setSubjects((prev) => {
-      const remaining = prev.filter((s) => s.id !== id);
+  const removeSubject = useCallback(
+    async (id: string) => {
+      const target = subjectsRef.current.find((s) => s.id === id);
+      await deleteSubject(id);
+      setSubjects((prev) => prev.filter((s) => s.id !== id));
       if (timerRef.current.subjectId === id) {
-        setTimer((t) => ({ ...t, subjectId: remaining[0]?.id ?? null }));
+        setTimer((t) => ({ ...t, subjectId: null }));
       }
-      return remaining;
-    });
-  }, []);
+      showToast(target ? `Tag "${target.name}" deleted` : 'Tag deleted');
+    },
+    [showToast]
+  );
 
-  const removeSession = useCallback(async (id: string) => {
-    await deleteSessionById(id);
-    setSessions((prev) => prev.filter((s) => s.id !== id));
-  }, []);
+  const removeSession = useCallback(
+    async (id: string) => {
+      await deleteSessionById(id);
+      setSessions((prev) => prev.filter((s) => s.id !== id));
+      showToast('Session deleted');
+    },
+    [showToast]
+  );
 
   const updateAppSettings = useCallback(async (partial: Partial<AppSettings>) => {
     const updated: AppSettings = { ...settingsRef.current, ...partial };
+    settingsRef.current = updated;
     setSettings(updated);
     await saveSettings(updated);
 
@@ -767,10 +843,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setTodayGoal(goal);
     }
 
-    // If timer is idle and duration changed, update displayed duration
+    // If timer is idle and duration changed, update displayed duration atomically
     if (timerRef.current.status === 'idle') {
       const newDuration = getDurationForMode(timerRef.current.sessionType, updated);
-      setTimer((prev) => ({ ...prev, totalDurationSeconds: newDuration }));
+      const nextTimer = { ...timerRef.current, totalDurationSeconds: newDuration };
+      timerRef.current = nextTimer;
+      setTimer(nextTimer);
       setRemainingSeconds(newDuration);
     }
   }, []);
@@ -784,28 +862,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await saveSettings(updated);
   }, []);
 
-  const restoreFromBackup = useCallback(async (payload: BackupPayload) => {
-    await cancelAllTimerNotifications();
-    await restoreDatabaseBackup(payload);
-    const [loadedSubjects, loadedSessions, loadedSettings] = await Promise.all([
-      getAllSubjects(),
-      getAllSessions(),
-      getSettings(),
-    ]);
-    const todayKey = getLocalDateKey(Date.now());
-    const loadedGoal = await getDailyGoalForDate(
-      todayKey,
-      loadedSettings.dailyGoalSeconds
-    );
-    setSubjects(loadedSubjects);
-    setSessions(loadedSessions);
-    setSettings(loadedSettings);
-    setTodayGoal(loadedGoal);
-    const idle = createIdleTimer('focus', loadedSubjects[0]?.id ?? null, loadedSettings);
-    setTimer(idle);
-    setRemainingSeconds(idle.totalDurationSeconds);
-    await saveActiveTimerState(null);
-  }, []);
+  const addSavedColor = useCallback(
+    async (color: string): Promise<boolean> => {
+      const upper = color.trim().toUpperCase();
+      if (savedColorsRef.current.some((c) => c.toUpperCase() === upper)) {
+        showToast('Color already saved');
+        return false;
+      }
+      const next = [...savedColorsRef.current, upper];
+      setSavedColors(next);
+      await saveSavedColors(next);
+      showToast('Color saved');
+      return true;
+    },
+    [showToast]
+  );
+
+  const removeSavedColor = useCallback(
+    async (color: string) => {
+      const upper = color.trim().toUpperCase();
+      const next = savedColorsRef.current.filter((c) => c.toUpperCase() !== upper);
+      setSavedColors(next);
+      await saveSavedColors(next);
+      showToast('Color removed');
+    },
+    [showToast]
+  );
+
+  const restoreFromBackup = useCallback(
+    async (payload: BackupPayload) => {
+      await cancelAllTimerNotifications();
+      await restoreDatabaseBackup(payload);
+      const [loadedSubjects, loadedSessions, loadedSettings] = await Promise.all([
+        getAllSubjects(),
+        getAllSessions(),
+        getSettings(),
+      ]);
+      const todayKey = getLocalDateKey(Date.now());
+      const loadedGoal = await getDailyGoalForDate(
+        todayKey,
+        loadedSettings.dailyGoalSeconds
+      );
+      setSubjects(loadedSubjects);
+      setSessions(loadedSessions);
+      setSettings(loadedSettings);
+      setTodayGoal(loadedGoal);
+      const idle = createIdleTimer('focus', null, loadedSettings);
+      setTimer(idle);
+      setRemainingSeconds(idle.totalDurationSeconds);
+      await saveActiveTimerState(null);
+      showToast('Backup restored');
+    },
+    [showToast]
+  );
 
   const wipeAllData = useCallback(async () => {
     await cancelAllTimerNotifications();
@@ -822,7 +931,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
     setTimer(idle);
     setRemainingSeconds(idle.totalDurationSeconds);
-  }, []);
+    showToast('All session data cleared');
+  }, [showToast]);
 
   const selectedSubject = useMemo(
     () => subjects.find((s) => s.id === timer.subjectId) ?? null,
@@ -838,12 +948,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sessions,
       settings,
       todayGoal,
+      savedColors,
       timer,
       remainingSeconds,
       stopwatchElapsedMs,
       selectedSubject,
       goalJustReached,
+      toastMessage,
+      showToast,
       dismissGoalCelebration,
+      appRootRef,
       setSessionMode,
       selectSubject,
       setSessionTitle,
@@ -860,6 +974,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       removeSession,
       updateAppSettings,
       updateTodayGoal,
+      addSavedColor,
+      removeSavedColor,
       restoreFromBackup,
       wipeAllData,
     }),
@@ -869,11 +985,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sessions,
       settings,
       todayGoal,
+      savedColors,
       timer,
       remainingSeconds,
       stopwatchElapsedMs,
       selectedSubject,
       goalJustReached,
+      toastMessage,
+      showToast,
       dismissGoalCelebration,
       setSessionMode,
       selectSubject,
@@ -891,6 +1010,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       removeSession,
       updateAppSettings,
       updateTodayGoal,
+      addSavedColor,
+      removeSavedColor,
       restoreFromBackup,
       wipeAllData,
     ]

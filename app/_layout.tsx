@@ -10,11 +10,12 @@ import {
   useFonts,
 } from '@expo-google-fonts/inter';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ToastBanner } from '@/components/Toast';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { useTheme } from '@/theme/ThemeContext';
 
 function RootNavigator() {
-  const { isReady } = useApp();
+  const { isReady, toastMessage, appRootRef } = useApp();
   const { colors, resolvedTheme } = useTheme();
 
   if (!isReady) {
@@ -22,13 +23,18 @@ function RootNavigator() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View
+      ref={appRootRef}
+      collapsable={false}
+      style={[styles.container, { backgroundColor: colors.background }]}
+    >
       <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="analytics" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
       </Stack>
+      <ToastBanner message={toastMessage} />
     </View>
   );
 }
@@ -42,7 +48,7 @@ export default function RootLayout() {
   });
 
   if (!fontsLoaded) {
-    return <View style={[styles.splash, { backgroundColor: '#0B0D10' }]} />;
+    return <View style={[styles.splash, { backgroundColor: '#000000' }]} />;
   }
 
   return (

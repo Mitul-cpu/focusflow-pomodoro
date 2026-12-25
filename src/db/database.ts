@@ -1,4 +1,5 @@
 import * as SQLite from 'expo-sqlite';
+import { DEFAULT_SAVED_COLORS } from '@/theme/colors';
 import {
   ActiveTimerState,
   AppSettings,
@@ -13,7 +14,7 @@ const DB_NAME = 'focusflow.db';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   themeMode: 'dark',
-  accentColor: '#2F9E7D',
+  accentColor: '#5B5BD6',
   focusDurationMinutes: 25,
   shortBreakMinutes: 5,
   longBreakMinutes: 15,
@@ -332,6 +333,34 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
   await db.runAsync(
     'INSERT OR REPLACE INTO Settings (key, value) VALUES (?, ?)',
     ['app_settings', JSON.stringify(settings)]
+  );
+}
+
+// --- Saved Colors ---
+
+export async function getSavedColors(): Promise<string[]> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM Settings WHERE key = ?',
+    ['saved_colors']
+  );
+  if (!row) return [...DEFAULT_SAVED_COLORS];
+  try {
+    const parsed = JSON.parse(row.value);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.filter((c): c is string => typeof c === 'string');
+    }
+    return [...DEFAULT_SAVED_COLORS];
+  } catch {
+    return [...DEFAULT_SAVED_COLORS];
+  }
+}
+
+export async function saveSavedColors(colors: string[]): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    'INSERT OR REPLACE INTO Settings (key, value) VALUES (?, ?)',
+    ['saved_colors', JSON.stringify(colors)]
   );
 }
 

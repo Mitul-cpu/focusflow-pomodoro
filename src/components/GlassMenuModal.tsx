@@ -8,7 +8,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { ChevronRight, X } from 'lucide-react-native';
+import { X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeContext';
 
@@ -51,14 +51,13 @@ export function GlassMenuModal({
             {
               width: drawerWidth,
               backgroundColor: colors.card,
-              paddingTop: insets.top + 16,
+              paddingTop: insets.top + 12,
               paddingBottom: insets.bottom + 24,
               transform: [{ translateX: slideAnim }],
             },
           ]}
         >
-          <View style={[styles.header, { borderBottomColor: colors.border }]}>
-            <Text style={[styles.title, { color: colors.textPrimary }]}>Menu</Text>
+          <View style={styles.header}>
             <Pressable
               onPress={onClose}
               accessibilityLabel="Close menu"
@@ -80,9 +79,8 @@ export function GlassMenuModal({
               ]}
             >
               <Text style={[styles.linkText, { color: colors.textPrimary }]}>
-                Analytics &amp; History
+                Analysis
               </Text>
-              <ChevronRight size={16} color={colors.textSecondary} />
             </Pressable>
 
             <Pressable
@@ -98,7 +96,6 @@ export function GlassMenuModal({
               <Text style={[styles.linkText, { color: colors.textPrimary }]}>
                 Settings
               </Text>
-              <ChevronRight size={16} color={colors.textSecondary} />
             </Pressable>
           </View>
         </Animated.View>
@@ -119,23 +116,17 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.38)',
+    backgroundColor: 'rgba(0, 0, 0, 0.48)',
   },
   drawer: {
     height: '100%',
-    paddingHorizontal: 18,
+    paddingHorizontal: 20,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 17,
-    fontFamily: 'Inter_600SemiBold',
+    justifyContent: 'flex-end',
+    marginBottom: 16,
   },
   closeBtn: {
     width: 44,
@@ -148,14 +139,13 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   linkRow: {
-    minHeight: 52,
+    minHeight: 54,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   linkText: {
-    fontSize: 15,
+    fontSize: 16,
     fontFamily: 'Inter_500Medium',
   },
 });

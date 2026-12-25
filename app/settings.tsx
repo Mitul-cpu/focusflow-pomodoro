@@ -16,7 +16,6 @@ import * as Sharing from 'expo-sharing';
 import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
-  ChevronRight,
   Download,
   Minus,
   Pencil,
@@ -25,12 +24,13 @@ import {
   Upload,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ColorPicker } from '@/components/ColorPicker';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { SubjectPickerModal } from '@/components/SubjectPickerModal';
 import { ToggleButton } from '@/components/ToggleButton';
 import { useApp } from '@/context/AppContext';
 import { buildSessionsCsv, exportDatabaseBackup, normalizeTagName } from '@/db/database';
-import { ACCENT_OPTIONS, SUBJECT_COLOR_SWATCHES } from '@/theme/colors';
+import { DEFAULT_SAVED_COLORS, getContrastTextColor } from '@/theme/colors';
 import { useTheme } from '@/theme/ThemeContext';
 import { BackupPayload, Subject, ThemeMode, WeekStartDay } from '@/types';
 import {
@@ -83,19 +83,23 @@ export default function SettingsScreen() {
     updateTodayGoal,
     restoreFromBackup,
     wipeAllData,
+    showToast,
   } = useApp();
+
+  const accentTextColor = getContrastTextColor(colors.accent);
 
   const [section, setSection] = useState<SettingsSection>('menu');
   const [defaultSubjectModalOpen, setDefaultSubjectModalOpen] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<BackupPayload | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [accentPickerOpen, setAccentPickerOpen] = useState(false);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
 
   // Tag management state (only in Settings)
   const [tagFormMode, setTagFormMode] = useState<'none' | 'create' | 'edit'>('none');
   const [editingTag, setEditingTag] = useState<Subject | null>(null);
   const [tagNameInput, setTagNameInput] = useState('');
-  const [tagColorInput, setTagColorInput] = useState(SUBJECT_COLOR_SWATCHES[0]);
+  const [tagColorInput, setTagColorInput] = useState(DEFAULT_SAVED_COLORS[1]);
   const [tagError, setTagError] = useState<string | null>(null);
   const [deleteTagTarget, setDeleteTagTarget] = useState<Subject | null>(null);
 
@@ -127,11 +131,6 @@ export default function SettingsScreen() {
   };
 
   const defaultSubject = subjects.find((s) => s.id === settings.defaultSubjectId);
-
-  const showToast = (msg: string) => {
-    setStatusMessage(msg);
-    setTimeout(() => setStatusMessage(null), 3000);
-  };
 
   const shareTextFile = async (
     filename: string,
@@ -376,7 +375,6 @@ export default function SettingsScreen() {
           {subtitle}
         </Text>
       </View>
-      <ChevronRight size={17} color={colors.textSecondary} />
     </Pressable>
   );
 
@@ -404,11 +402,6 @@ export default function SettingsScreen() {
               : SECTION_TITLES[section]}
           </Text>
         </View>
-        {statusMessage ? (
-          <Text style={[styles.toastText, { color: colors.accent }]}>
-            {statusMessage}
-          </Text>
-        ) : null}
       </View>
 
       <ScrollView
@@ -474,7 +467,7 @@ export default function SettingsScreen() {
                       style={[
                         styles.segmentText,
                         {
-                          color: active ? '#0F2A27' : colors.textSecondary,
+                          color: active ? accentTextColor : colors.textSecondary,
                           fontFamily: active
                             ? 'Inter_600SemiBold'
                             : 'Inter_500Medium',
@@ -496,42 +489,36 @@ export default function SettingsScreen() {
             >
               Accent color
             </Text>
-            <View style={styles.accentGrid}>
-              {ACCENT_OPTIONS.map((opt) => {
-                const active = settings.accentColor === opt.value;
-                return (
-                  <Pressable
-                    key={opt.value}
-                    onPress={() => updateAppSettings({ accentColor: opt.value })}
-                    style={[
-                      styles.accentOption,
-                      {
-                        backgroundColor: active
-                          ? colors.elevatedCard
-                          : 'transparent',
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[styles.accentDot, { backgroundColor: opt.value }]}
-                    />
-                    <Text
-                      style={[
-                        styles.accentLabel,
-                        {
-                          color: active ? colors.accent : colors.textPrimary,
-                          fontFamily: active
-                            ? 'Inter_600SemiBold'
-                            : 'Inter_400Regular',
-                        },
-                      ]}
-                    >
-                      {opt.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <Pressable
+              onPress={() => setAccentPickerOpen(true)}
+              accessibilityLabel="Choose accent color"
+              style={({ pressed }) => [
+                styles.colorTriggerRow,
+                {
+                  backgroundColor: colors.elevatedCard,
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}
+            >
+              <View style={styles.colorTriggerLeft}>
+                <View
+                  style={[
+                    styles.colorPreviewDot,
+                    { backgroundColor: settings.accentColor },
+                  ]}
+                />
+                <Text
+                  style={[styles.colorPreviewHex, { color: colors.textPrimary }]}
+                >
+                  {settings.accentColor.toUpperCase()}
+                </Text>
+              </View>
+              <Text
+                style={[styles.colorTriggerAction, { color: colors.textSecondary }]}
+              >
+                Change
+              </Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -643,7 +630,7 @@ export default function SettingsScreen() {
                 onPress={() => {
                   setEditingTag(null);
                   setTagNameInput('');
-                  setTagColorInput(SUBJECT_COLOR_SWATCHES[0]);
+                  setTagColorInput(DEFAULT_SAVED_COLORS[1]);
                   setTagError(null);
                   setTagFormMode('create');
                 }}
@@ -652,8 +639,10 @@ export default function SettingsScreen() {
                   { backgroundColor: colors.accent, opacity: pressed ? 0.85 : 1 },
                 ]}
               >
-                <Plus size={16} color="#0F2A27" />
-                <Text style={styles.addTagBtnText}>Add new tag</Text>
+                <Plus size={16} color={accentTextColor} />
+                <Text style={[styles.addTagBtnText, { color: accentTextColor }]}>
+                  Add new tag
+                </Text>
               </Pressable>
 
               <View style={[styles.card, { backgroundColor: colors.card }]}>
@@ -675,12 +664,20 @@ export default function SettingsScreen() {
                           },
                         ]}
                       >
-                        <Text
-                          style={[styles.rowLabel, { color: colors.textPrimary }]}
-                          numberOfLines={1}
-                        >
-                          {subj.name}
-                        </Text>
+                        <View style={styles.tagNameWrap}>
+                          <View
+                            style={[
+                              styles.tagColorDot,
+                              { backgroundColor: subj.color },
+                            ]}
+                          />
+                          <Text
+                            style={[styles.rowLabel, { color: colors.textPrimary }]}
+                            numberOfLines={1}
+                          >
+                            {subj.name}
+                          </Text>
+                        </View>
                         <View style={styles.tagActions}>
                           <Pressable
                             onPress={() => {
@@ -745,25 +742,36 @@ export default function SettingsScreen() {
               >
                 Color
               </Text>
-              <View style={styles.swatchRow}>
-                {SUBJECT_COLOR_SWATCHES.map((swatch) => {
-                  const active = tagColorInput === swatch;
-                  return (
-                    <Pressable
-                      key={swatch}
-                      onPress={() => setTagColorInput(swatch)}
-                      style={[
-                        styles.swatch,
-                        {
-                          backgroundColor: swatch,
-                          opacity: active ? 1 : 0.45,
-                          transform: [{ scale: active ? 1.12 : 1 }],
-                        },
-                      ]}
-                    />
-                  );
-                })}
-              </View>
+              <Pressable
+                onPress={() => setTagPickerOpen(true)}
+                accessibilityLabel="Choose tag color"
+                style={({ pressed }) => [
+                  styles.colorTriggerRow,
+                  {
+                    backgroundColor: colors.elevatedCard,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <View style={styles.colorTriggerLeft}>
+                  <View
+                    style={[
+                      styles.colorPreviewDot,
+                      { backgroundColor: tagColorInput },
+                    ]}
+                  />
+                  <Text
+                    style={[styles.colorPreviewHex, { color: colors.textPrimary }]}
+                  >
+                    {tagColorInput.toUpperCase()}
+                  </Text>
+                </View>
+                <Text
+                  style={[styles.colorTriggerAction, { color: colors.textSecondary }]}
+                >
+                  Change
+                </Text>
+              </Pressable>
 
               <Pressable
                 onPress={handleSaveTag}
@@ -782,7 +790,7 @@ export default function SettingsScreen() {
                   style={[
                     styles.saveTagBtnText,
                     {
-                      color: tagNameInput.trim() ? '#0F2A27' : colors.textMuted,
+                      color: tagNameInput.trim() ? accentTextColor : colors.textMuted,
                     },
                   ]}
                 >
@@ -826,7 +834,6 @@ export default function SettingsScreen() {
                 <Text style={[styles.valueText, { color: colors.textSecondary }]}>
                   {defaultSubject?.name ?? 'None'}
                 </Text>
-                <ChevronRight size={16} color={colors.textSecondary} />
               </View>
             </Pressable>
 
@@ -854,7 +861,7 @@ export default function SettingsScreen() {
                         style={[
                           styles.weekTabText,
                           {
-                            color: active ? '#0F2A27' : colors.textSecondary,
+                            color: active ? accentTextColor : colors.textSecondary,
                             fontFamily: active
                               ? 'Inter_600SemiBold'
                               : 'Inter_500Medium',
@@ -966,6 +973,24 @@ export default function SettingsScreen() {
         onClose={() => setDefaultSubjectModalOpen(false)}
       />
 
+      <ColorPicker
+        visible={accentPickerOpen}
+        initialColor={settings.accentColor}
+        onChange={(hex) => {
+          void updateAppSettings({ accentColor: hex });
+        }}
+        onClose={() => setAccentPickerOpen(false)}
+      />
+
+      <ColorPicker
+        visible={tagPickerOpen}
+        initialColor={tagColorInput}
+        onChange={(hex) => {
+          setTagColorInput(hex);
+        }}
+        onClose={() => setTagPickerOpen(false)}
+      />
+
       <ConfirmModal
         visible={deleteTagTarget !== null}
         title="Delete tag"
@@ -991,7 +1016,6 @@ export default function SettingsScreen() {
         onConfirm={async () => {
           setClearConfirmOpen(false);
           await wipeAllData();
-          showToast('Session data cleared');
         }}
       />
 
@@ -1006,7 +1030,6 @@ export default function SettingsScreen() {
           if (pendingRestore) {
             await restoreFromBackup(pendingRestore);
             setPendingRestore(null);
-            showToast('Backup restored');
           }
         }}
       />
@@ -1040,10 +1063,6 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontFamily: 'Inter_600SemiBold',
     letterSpacing: -0.3,
-  },
-  toastText: {
-    fontSize: 12,
-    fontFamily: 'Inter_500Medium',
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -1105,26 +1124,32 @@ const styles = StyleSheet.create({
   segmentText: {
     fontSize: 13,
   },
-  accentGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  accentOption: {
+  colorTriggerRow: {
+    minHeight: 48,
+    borderRadius: 10,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: 8,
+    justifyContent: 'space-between',
   },
-  accentDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+  colorTriggerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  accentLabel: {
+  colorPreviewDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+  },
+  colorPreviewHex: {
+    fontSize: 14,
+    fontFamily: 'Inter_500Medium',
+    fontVariant: ['tabular-nums'],
+  },
+  colorTriggerAction: {
     fontSize: 13,
+    fontFamily: 'Inter_500Medium',
   },
   stepper: {
     flexDirection: 'row',
@@ -1179,7 +1204,6 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   addTagBtnText: {
-    color: '#0F2A27',
     fontSize: 14,
     fontFamily: 'Inter_600SemiBold',
   },
@@ -1187,6 +1211,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: 'Inter_400Regular',
     padding: 16,
+  },
+  tagNameWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginRight: 8,
+  },
+  tagColorDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   tagActions: {
     flexDirection: 'row',
@@ -1204,16 +1240,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     fontSize: 15,
     fontFamily: 'Inter_400Regular',
-  },
-  swatchRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 14,
-  },
-  swatch: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
   },
   saveTagBtn: {
     marginTop: 22,

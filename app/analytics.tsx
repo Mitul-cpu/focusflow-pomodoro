@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusBarChart } from '@/components/AnalyticsCharts';
 import { SessionDetailModal } from '@/components/SessionDetailModal';
 import { useApp } from '@/context/AppContext';
+import { getContrastTextColor } from '@/theme/colors';
 import { useTheme } from '@/theme/ThemeContext';
 import { StudySession, SubjectStat, Timeframe } from '@/types';
 import {
@@ -54,6 +55,7 @@ const DATE_FILTERS: Array<{ key: DateFilter; label: string }> = [
 export default function AnalyticsAndHistoryScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const accentTextColor = getContrastTextColor(colors.accent);
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { sessions, subjects, settings, todayGoal, removeSession } = useApp();
@@ -237,7 +239,7 @@ export default function AnalyticsAndHistoryScreen() {
                 style={[
                   styles.segmentText,
                   {
-                    color: active ? '#0F2A27' : colors.textSecondary,
+                    color: active ? accentTextColor : colors.textSecondary,
                     fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
                   },
                 ]}
@@ -582,7 +584,7 @@ export default function AnalyticsAndHistoryScreen() {
                     style={[
                       styles.filterTabText,
                       {
-                        color: active ? '#0F2A27' : colors.textSecondary,
+                        color: active ? accentTextColor : colors.textSecondary,
                         fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
                       },
                     ]}
@@ -616,7 +618,7 @@ export default function AnalyticsAndHistoryScreen() {
                 style={[
                   styles.filterTabText,
                   {
-                    color: subjectFilter === 'all' ? '#0F2A27' : colors.textSecondary,
+                    color: subjectFilter === 'all' ? accentTextColor : colors.textSecondary,
                     fontFamily:
                       subjectFilter === 'all' ? 'Inter_600SemiBold' : 'Inter_500Medium',
                   },
@@ -643,7 +645,7 @@ export default function AnalyticsAndHistoryScreen() {
                     style={[
                       styles.filterTabText,
                       {
-                        color: active ? '#0F2A27' : colors.textSecondary,
+                        color: active ? accentTextColor : colors.textSecondary,
                         fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
                       },
                     ]}
@@ -690,7 +692,9 @@ export default function AnalyticsAndHistoryScreen() {
                     }}
                     style={[styles.clearFiltersBtn, { backgroundColor: colors.accent }]}
                   >
-                    <Text style={styles.clearFiltersText}>Clear filters</Text>
+                    <Text style={[styles.clearFiltersText, { color: accentTextColor }]}>
+                      Clear filters
+                    </Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -1084,7 +1088,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   clearFiltersText: {
-    color: '#0F2A27',
     fontSize: 14,
     fontFamily: 'Inter_600SemiBold',
   },

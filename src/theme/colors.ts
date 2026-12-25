@@ -21,24 +21,24 @@ export interface ColorPalette {
 }
 
 export const DARK_PALETTE: ColorPalette = {
-  background: '#0F2A27',
-  secondaryBackground: '#153632',
-  card: '#153632',
-  elevatedCard: '#1A423D',
-  textPrimary: '#F5FAFA',
-  textSecondary: 'rgba(245, 250, 250, 0.65)',
-  textMuted: 'rgba(245, 250, 250, 0.42)',
-  accent: '#4EE1B5',
-  accentSoft: 'rgba(78, 225, 181, 0.16)',
-  success: '#4EE1B5',
-  successSoft: 'rgba(78, 225, 181, 0.16)',
-  warning: '#FFCC70',
-  warningSoft: 'rgba(255, 204, 112, 0.16)',
-  danger: '#FF8A8A',
-  dangerSoft: 'rgba(255, 138, 138, 0.16)',
-  border: 'rgba(245, 250, 250, 0.08)',
-  glassBackground: '#153632',
-  tabBarBackground: '#0F2A27',
+  background: '#000000',
+  secondaryBackground: '#0E0E10',
+  card: '#111113',
+  elevatedCard: '#1C1C20',
+  textPrimary: '#F5F5F7',
+  textSecondary: 'rgba(245, 245, 247, 0.62)',
+  textMuted: 'rgba(245, 245, 247, 0.40)',
+  accent: '#5B5BD6',
+  accentSoft: 'rgba(91, 91, 214, 0.18)',
+  success: '#29C46F',
+  successSoft: 'rgba(41, 196, 111, 0.16)',
+  warning: '#FFD600',
+  warningSoft: 'rgba(255, 214, 0, 0.16)',
+  danger: '#FF6B6B',
+  dangerSoft: 'rgba(255, 107, 107, 0.16)',
+  border: 'rgba(255, 255, 255, 0.12)',
+  glassBackground: '#111113',
+  tabBarBackground: '#000000',
   isDark: true,
 };
 
@@ -50,8 +50,8 @@ export const LIGHT_PALETTE: ColorPalette = {
   textPrimary: '#111418',
   textSecondary: '#555E6B',
   textMuted: '#8B95A5',
-  accent: '#5B67E8',
-  accentSoft: 'rgba(91, 103, 232, 0.12)',
+  accent: '#5B5BD6',
+  accentSoft: 'rgba(91, 91, 214, 0.12)',
   success: '#159A62',
   successSoft: 'rgba(21, 154, 98, 0.12)',
   warning: '#C97A0C',
@@ -64,31 +64,47 @@ export const LIGHT_PALETTE: ColorPalette = {
   isDark: false,
 };
 
-export const ACCENT_OPTIONS: Array<{ label: string; value: string }> = [
-  { label: 'Indigo', value: '#8995FF' },
-  { label: 'Sage', value: '#7FE0B0' },
-  { label: 'Sky', value: '#67B8E3' },
-  { label: 'Violet', value: '#B594F9' },
-  { label: 'Amber', value: '#E5A96C' },
-  { label: 'Rose', value: '#E0829D' },
+export const DEFAULT_SAVED_COLORS: string[] = [
+  '#8C8D9A',
+  '#5B5BD6',
+  '#29C46F',
+  '#FF6C35',
+  '#E54666',
+  '#FFD600',
+  '#12A594',
+  '#7CE2FE',
+  '#6E56CF',
 ];
 
-export const SUBJECT_COLOR_SWATCHES = [
-  '#8995FF',
-  '#7FE0B0',
-  '#67B8E3',
-  '#E5A96C',
-  '#B594F9',
-  '#E0829D',
-  '#9299A5',
-  '#5EC2B7',
+export const ACCENT_OPTIONS: Array<{ label: string; value: string }> = [
+  { label: 'Indigo', value: '#5B5BD6' },
+  { label: 'Green', value: '#29C46F' },
+  { label: 'Teal', value: '#12A594' },
+  { label: 'Orange', value: '#FF6C35' },
+  { label: 'Rose', value: '#E54666' },
+  { label: 'Violet', value: '#6E56CF' },
 ];
+
+export const SUBJECT_COLOR_SWATCHES = [...DEFAULT_SAVED_COLORS];
 
 export function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
-  if (clean.length !== 6) return `rgba(137, 149, 255, ${alpha})`;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
+  const full = clean.length === 8 ? clean.slice(0, 6) : clean;
+  if (full.length !== 6) return `rgba(91, 91, 214, ${alpha})`;
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export function getContrastTextColor(hex: string): string {
+  const clean = hex.replace('#', '');
+  const full = clean.length === 8 ? clean.slice(0, 6) : clean;
+  if (full.length !== 6) return '#FFFFFF';
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return '#FFFFFF';
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? '#000000' : '#FFFFFF';
 }

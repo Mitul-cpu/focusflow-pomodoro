@@ -4,13 +4,13 @@ import {
   PanResponder,
   Platform,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import {
   DURATION_STEPS,
   HorizontalTickRuler,
+  INDICATOR_RED,
   TICK_SPACING,
 } from '@/components/HorizontalTickRuler';
 import { useTheme } from '@/theme/ThemeContext';
@@ -22,6 +22,8 @@ interface DurationHoldControlProps {
   onPreviewMinutes: (minutes: number) => void;
   onCommitMinutes: (minutes: number) => void;
 }
+
+const REST_TICKS = [-4, -3, -2, -1, 0, 1, 2, 3, 4];
 
 export function DurationHoldControl({
   selectedMinutes,
@@ -41,39 +43,52 @@ export function DurationHoldControl({
   const adjustingRef = useRef(false);
   const startIndexRef = useRef(0);
   const lastIndexRef = useRef(0);
+
+  // Keep fresh refs so PanResponder never reads stale props/closures
+  const currentIdx = Math.max(0, DURATION_STEPS.indexOf(selectedMinutes));
+  const currentIdxRef = useRef(currentIdx);
+  currentIdxRef.current = currentIdx;
+
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
+
+  const onAdjustingChangeRef = useRef(onAdjustingChange);
+  onAdjustingChangeRef.current = onAdjustingChange;
 
   const onPreviewRef = useRef(onPreviewMinutes);
   onPreviewRef.current = onPreviewMinutes;
 
-  const currentIdx = Math.max(0, DURATION_STEPS.indexOf(selectedMinutes));
+  const onCommitRef = useRef(onCommitMinutes);
+  onCommitRef.current = onCommitMinutes;
 
   useEffect(() => {
     if (!adjustingRef.current) {
       setPreviewMinutes(selectedMinutes);
+      lastIndexRef.current = currentIdx;
     }
-  }, [selectedMinutes]);
+  }, [selectedMinutes, currentIdx]);
 
   const enterAdjust = () => {
     if (!enabledRef.current || adjustingRef.current) return;
     adjustingRef.current = true;
-    startIndexRef.current = currentIdx;
-    lastIndexRef.current = currentIdx;
-    const initialMin = DURATION_STEPS[currentIdx];
+    const idx = currentIdxRef.current;
+    startIndexRef.current = idx;
+    lastIndexRef.current = idx;
+    const initialMin = DURATION_STEPS[idx];
     setPreviewMinutes(initialMin);
     setSubOffsetPx(0);
     setIsAdjusting(true);
-    onAdjustingChange(true);
+    onAdjustingChangeRef.current(true);
     onPreviewRef.current(initialMin);
 
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     }
 
+    fadeAnim.setValue(0);
     Animated.timing(fadeAnim, {
       toValue: 1,
-      duration: 200,
+      duration: 180,
       useNativeDriver: true,
     }).start();
   };
@@ -85,16 +100,18 @@ export function DurationHoldControl({
     }
     if (!adjustingRef.current) return;
     adjustingRef.current = false;
+    const committedMin = DURATION_STEPS[lastIndexRef.current];
     setIsAdjusting(false);
-    onAdjustingChange(false);
+    setPreviewMinutes(committedMin);
+    onAdjustingChangeRef.current(false);
 
     if (commit) {
-      onCommitMinutes(DURATION_STEPS[lastIndexRef.current]);
+      onCommitRef.current(committedMin);
     }
 
     Animated.timing(fadeAnim, {
       toValue: 0,
-      duration: 160,
+      duration: 150,
       useNativeDriver: true,
     }).start();
   };
@@ -103,15 +120,23 @@ export function DurationHoldControl({
     PanResponder.create({
       onStartShouldSetPanResponder: () => enabledRef.current,
       onMoveShouldSetPanResponder: (_, g) =>
-        enabledRef.current && adjustingRef.current && Math.abs(g.dx) > 2,
+        enabledRef.current && Math.abs(g.dx) > 4,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
         if (!enabledRef.current) return;
         holdTimerRef.current = setTimeout(() => {
           enterAdjust();
-        }, 1050);
+        }, 280);
       },
       onPanResponderMove: (_, gesture) => {
+        if (!enabledRef.current) return;
+        if (!adjustingRef.current && Math.abs(gesture.dx) > 6) {
+          if (holdTimerRef.current) {
+            clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = null;
+          }
+          enterAdjust();
+        }
         if (!adjustingRef.current) return;
         const deltaFloat = -gesture.dx / TICK_SPACING;
         const rawIdx = startIndexRef.current + deltaFloat;
@@ -147,6 +172,8 @@ export function DurationHoldControl({
   return (
     <View
       {...panResponder.panHandlers}
+      accessibilityLabel="Adjust duration"
+      accessibilityHint="Drag horizontally to switch between stopwatch and timer durations"
       style={[
         styles.wrapper,
         Platform.OS === 'web'
@@ -161,15 +188,27 @@ export function DurationHoldControl({
             dragOffsetPx={subOffsetPx}
             width={248}
           />
-          <Text style={[styles.modeHint, { color: colors.accent }]}>
-            {displayMinutes === 0 ? 'Stopwatch' : 'Focus timer'}
-          </Text>
         </Animated.View>
       ) : (
-        <View style={styles.hintTouch}>
-          <Text style={[styles.subHint, { color: colors.textSecondary }]}>
-            Hold 1s to set time
-          </Text>
+        <View style={styles.restScale}>
+          {REST_TICKS.map((offset) => {
+            const isCenter = offset === 0;
+            const distance = Math.abs(offset);
+            const opacity = isCenter ? 1 : Math.max(0.12, 0.52 - distance * 0.1);
+            return (
+              <View
+                key={offset}
+                style={[
+                  isCenter ? styles.restCenterTick : styles.restSideTick,
+                  {
+                    height: isCenter ? 24 : distance % 2 === 0 ? 12 : 8,
+                    backgroundColor: isCenter ? INDICATOR_RED : colors.textSecondary,
+                    opacity,
+                  },
+                ]}
+              />
+            );
+          })}
         </View>
       )}
     </View>
@@ -180,25 +219,28 @@ const styles = StyleSheet.create({
   wrapper: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
-    minHeight: 44,
+    marginBottom: 14,
+    minHeight: 48,
+    minWidth: 220,
   },
-  hintTouch: {
-    minHeight: 44,
-    paddingHorizontal: 18,
+  restScale: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 11,
+    minHeight: 44,
+    paddingHorizontal: 16,
   },
-  subHint: {
-    fontSize: 12,
-    fontFamily: 'Inter_400Regular',
+  restCenterTick: {
+    width: 2.5,
+    borderRadius: 1.25,
+  },
+  restSideTick: {
+    width: 1.5,
+    borderRadius: 1,
   },
   scrollerBox: {
     alignItems: 'center',
-    gap: 4,
-  },
-  modeHint: {
-    fontSize: 11,
-    fontFamily: 'Inter_500Medium',
+    justifyContent: 'center',
   },
 });

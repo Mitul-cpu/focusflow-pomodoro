@@ -87,8 +87,8 @@ export function GlassTimerOrb({
                   y1={y1}
                   x2={x2}
                   y2={y2}
-                  stroke="rgba(245, 250, 250, 0.55)"
-                  strokeWidth={1.5}
+                  stroke={colors.textSecondary}
+                  strokeWidth={2}
                   strokeLinecap="round"
                 />
               );

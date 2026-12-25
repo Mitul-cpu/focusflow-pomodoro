@@ -29,7 +29,7 @@ export function SubjectPickerModal({
   const { colors } = useTheme();
   const { subjects } = useApp();
   const { height } = useWindowDimensions();
-  const maxDialogHeight = Math.round(height * 0.7);
+  const maxDialogHeight = Math.min(Math.round(height * 0.42), 320);
 
   const scaleAnim = useRef(new Animated.Value(0.92)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
@@ -178,8 +178,8 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   dialog: {
-    width: 280,
-    borderRadius: 16,
+    width: 256,
+    borderRadius: 14,
     overflow: 'hidden',
   },
   dialogInner: {
@@ -190,9 +190,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   title: {
@@ -208,10 +208,10 @@ const styles = StyleSheet.create({
   },
   list: {
     flexShrink: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
   },
   row: {
-    minHeight: 46,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
