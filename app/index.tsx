@@ -21,6 +21,16 @@ import { getContrastTextColor } from '@/theme/colors';
 import { useTheme } from '@/theme/ThemeContext';
 import { formatStopwatchClock } from '@/utils/date';
 
+// Strictly fixed vertical slot heights so the dial never moves or resizes in any state
+const HEADER_HEIGHT = 44;
+const CONTEXT_TOP_GAP = 4;
+const CONTEXT_HEIGHT = 92; // 44 tag row + 4 gap + 44 title input
+const LAP_TOP_GAP = 8;
+const LAP_SLOT_HEIGHT = 104;
+const SCROLLER_SLOT_HEIGHT = 56;
+const CONTROLS_TOP_GAP = 10;
+const CONTROLS_SLOT_HEIGHT = 62;
+
 export default function FocusHomeScreen() {
   const router = useRouter();
   const { colors } = useTheme();
@@ -39,7 +49,6 @@ export default function FocusHomeScreen() {
     pauseTimer,
     resumeTimer,
     stopTimer,
-    resetTimer,
     skipBreak,
     recordLap,
     updateAppSettings,
@@ -49,15 +58,33 @@ export default function FocusHomeScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [isAdjusting, setIsAdjusting] = useState(false);
   const [previewMinutes, setPreviewMinutes] = useState<number | null>(null);
+  const [smoothProgress, setSmoothProgress] = useState(0);
 
   const surroundOpacity = useRef(new Animated.Value(1)).current;
   const lapFadeAnim = useRef(new Animated.Value(0)).current;
-  const lapTranslateAnim = useRef(new Animated.Value(8)).current;
+  const lapTranslateAnim = useRef(new Animated.Value(6)).current;
+
+  const isIdle = timer.status === 'idle';
+  const isRunning = timer.status === 'running';
+  const isPaused = timer.status === 'paused';
+  const isStopwatch = timer.sessionType === 'stopwatch';
+  const isBreak = timer.sessionType === 'short_break' || timer.sessionType === 'long_break';
+  const showScroller = isIdle && !isBreak;
+
+  const scrollerOpacity = useRef(new Animated.Value(showScroller ? 1 : 0)).current;
+
+  useEffect(() => {
+    Animated.timing(scrollerOpacity, {
+      toValue: showScroller ? 1 : 0,
+      duration: 250,
+      useNativeDriver: true,
+    }).start();
+  }, [showScroller, scrollerOpacity]);
 
   const laps = timer.laps ?? [];
 
   useEffect(() => {
-    if (timer.sessionType === 'stopwatch' && laps.length > 0) {
+    if (isStopwatch && laps.length > 0) {
       lapFadeAnim.setValue(0.35);
       lapTranslateAnim.setValue(6);
       Animated.parallel([
@@ -74,7 +101,45 @@ export default function FocusHomeScreen() {
         }),
       ]).start();
     }
-  }, [laps.length, timer.sessionType, lapFadeAnim, lapTranslateAnim]);
+  }, [laps.length, isStopwatch, lapFadeAnim, lapTranslateAnim]);
+
+  // Smooth continuous ring progress while focus/break timer is running or paused
+  useEffect(() => {
+    if (isStopwatch || timer.totalDurationSeconds <= 0) {
+      setSmoothProgress(0);
+      return;
+    }
+
+    const totalMs = timer.totalDurationSeconds * 1000;
+
+    if (timer.status === 'idle') {
+      setSmoothProgress(0);
+      return;
+    }
+
+    if (timer.status === 'paused') {
+      const remMs = timer.pausedRemainingMs ?? totalMs;
+      setSmoothProgress(Math.max(0, Math.min(1, 1 - remMs / totalMs)));
+      return;
+    }
+
+    if (timer.status === 'running' && timer.endTimeMs !== null) {
+      const endMs = timer.endTimeMs;
+      const update = () => {
+        const remMs = Math.max(0, endMs - Date.now());
+        setSmoothProgress(Math.max(0, Math.min(1, 1 - remMs / totalMs)));
+      };
+      update();
+      const id = setInterval(update, 64);
+      return () => clearInterval(id);
+    }
+  }, [
+    isStopwatch,
+    timer.status,
+    timer.endTimeMs,
+    timer.pausedRemainingMs,
+    timer.totalDurationSeconds,
+  ]);
 
   const handleAdjustingChange = (adjusting: boolean) => {
     setIsAdjusting(adjusting);
@@ -82,7 +147,7 @@ export default function FocusHomeScreen() {
       setPreviewMinutes(null);
     }
     Animated.timing(surroundOpacity, {
-      toValue: adjusting ? 0.25 : 1,
+      toValue: adjusting ? 0.32 : 1,
       duration: 180,
       useNativeDriver: true,
     }).start();
@@ -100,20 +165,27 @@ export default function FocusHomeScreen() {
     await updateAppSettings({ focusDurationMinutes: minutes });
   };
 
-  const progress = useMemo(() => {
-    if (timer.sessionType === 'stopwatch' || timer.totalDurationSeconds <= 0) {
-      return 0;
-    }
-    return 1 - remainingSeconds / timer.totalDurationSeconds;
-  }, [timer.sessionType, remainingSeconds, timer.totalDurationSeconds]);
+  // Fixed ringSize guaranteed to fit inside the fixed-chrome viewport without shifting
+  const padTop = insets.top + 10;
+  const padBottom = Math.max(20, insets.bottom + 12);
+  const nonDialHeight =
+    padTop +
+    padBottom +
+    HEADER_HEIGHT +
+    CONTEXT_TOP_GAP +
+    CONTEXT_HEIGHT +
+    LAP_TOP_GAP +
+    LAP_SLOT_HEIGHT +
+    SCROLLER_SLOT_HEIGHT +
+    CONTROLS_TOP_GAP +
+    CONTROLS_SLOT_HEIGHT;
 
-  const ringSize = Math.min(264, Math.max(216, Math.min(width - 80, height * 0.33)));
-
-  const isIdle = timer.status === 'idle';
-  const isRunning = timer.status === 'running';
-  const isPaused = timer.status === 'paused';
-  const isStopwatch = timer.sessionType === 'stopwatch';
-  const isBreak = timer.sessionType === 'short_break' || timer.sessionType === 'long_break';
+  const ringSize = useMemo(() => {
+    const availForSvg = Math.max(168, height - nonDialHeight - 16);
+    const maxByHeight = availForSvg - 20; // subtract svg padding (10 * 2)
+    const maxByWidth = width - 84;
+    return Math.round(Math.min(256, Math.max(160, Math.min(maxByWidth, maxByHeight))));
+  }, [height, width, nonDialHeight]);
 
   const selectedDurationMinutes = isStopwatch ? 0 : settings.focusDurationMinutes;
 
@@ -134,26 +206,15 @@ export default function FocusHomeScreen() {
   const liveStopwatchMs =
     isAdjusting && previewMinutes === 0 ? 0 : stopwatchElapsedMs;
 
+  // Removed "Stopwatch" label at top left per spec
   const modeLabel =
-    ringMode === 'stopwatch'
-      ? 'Stopwatch'
-      : timer.sessionType === 'short_break'
+    ringMode === 'timer' && timer.sessionType === 'short_break'
       ? 'Short break'
-      : timer.sessionType === 'long_break'
+      : ringMode === 'timer' && timer.sessionType === 'long_break'
       ? 'Long break'
       : '';
 
   const accentTextColor = getContrastTextColor(colors.accent);
-
-  const primaryLabel = isIdle
-    ? isStopwatch
-      ? 'Start'
-      : isBreak
-      ? 'Start Break'
-      : 'Start Focus'
-    : isRunning
-    ? 'Pause'
-    : 'Resume';
 
   const handlePrimaryPress = () => {
     if (isIdle) {
@@ -165,18 +226,20 @@ export default function FocusHomeScreen() {
     }
   };
 
+  const hideTagLabel = subjectModalOpen;
+
   return (
     <View
       style={[
         styles.screen,
         {
           backgroundColor: colors.background,
-          paddingTop: insets.top + 12,
-          paddingBottom: Math.max(28, insets.bottom + 20),
+          paddingTop: padTop,
+          paddingBottom: padBottom,
         },
       ]}
     >
-      {/* Top Bar: Subtle mode indicator on left, clean 2-line hamburger on right */}
+      {/* 1. Fixed Header Slot (44px) */}
       <Animated.View style={[styles.topHeader, { opacity: surroundOpacity }]}>
         <Text style={[styles.modeIndicator, { color: colors.textSecondary }]}>
           {modeLabel}
@@ -200,7 +263,7 @@ export default function FocusHomeScreen() {
         </Pressable>
       </Animated.View>
 
-      {/* Tag Selector & Session Title (locked while session is active/paused) */}
+      {/* 2. Fixed Tag & Session Title Slot (92px) */}
       <Animated.View style={[styles.contextBlock, { opacity: surroundOpacity }]}>
         <Pressable
           disabled={!isIdle}
@@ -210,7 +273,9 @@ export default function FocusHomeScreen() {
           }
           style={({ pressed }) => [
             styles.tagTrigger,
-            { opacity: !isIdle ? 0.55 : pressed ? 0.65 : 1 },
+            {
+              opacity: hideTagLabel ? 0 : !isIdle ? 0.55 : pressed ? 0.65 : 1,
+            },
           ]}
         >
           {selectedSubject ? (
@@ -250,18 +315,20 @@ export default function FocusHomeScreen() {
         />
       </Animated.View>
 
-      {/* Center Ring Indicator */}
-      <View style={styles.heroCenter}>
+      {/* 3. Fixed Center Dial Slot (flex: 1, never changes box dimensions) */}
+      <View style={styles.heroArea}>
         <GlassTimerOrb
           size={ringSize}
           mode={ringMode}
-          progress={isAdjusting ? 0 : progress}
+          progress={isAdjusting ? 0 : smoothProgress}
           remainingSeconds={liveRemainingSeconds}
           stopwatchElapsedMs={liveStopwatchMs}
-          laps={laps}
+          showSeconds={ringMode === 'timer' && !isAdjusting && (isRunning || isPaused)}
         />
+      </View>
 
-        {/* Scrollable Lap List (visible in Dark, Light, and System modes) */}
+      {/* 4. Fixed Lap List Slot (104px, always reserved; laps scroll inside without pushing siblings) */}
+      <View style={styles.lapSlot}>
         {isStopwatch && laps.length > 0 ? (
           <Animated.View
             style={[
@@ -304,29 +371,62 @@ export default function FocusHomeScreen() {
               ))}
             </ScrollView>
           </Animated.View>
+        ) : isBreak && isIdle ? (
+          <Pressable
+            onPress={() => void skipBreak()}
+            style={({ pressed }) => [
+              styles.subtleAction,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Text style={[styles.subtleActionText, { color: colors.textSecondary }]}>
+              Skip break
+            </Text>
+          </Pressable>
         ) : null}
       </View>
 
-      {/* Bottom Area: Minimal Red Scale Indicator | ABOVE Start Button */}
-      <View style={styles.bottomArea}>
-        {isIdle && !isBreak ? (
-          <DurationHoldControl
-            selectedMinutes={selectedDurationMinutes}
-            enabled={isIdle && !isBreak}
-            onAdjustingChange={handleAdjustingChange}
-            onPreviewMinutes={setPreviewMinutes}
-            onCommitMinutes={handleCommitMinutes}
-          />
-        ) : null}
+      {/* 5. Fixed Horizontal Scroller Slot (56px, always reserved; fades out/in over 250ms) */}
+      <Animated.View
+        pointerEvents={showScroller ? 'auto' : 'none'}
+        style={[styles.scrollerSlot, { opacity: scrollerOpacity }]}
+      >
+        <DurationHoldControl
+          selectedMinutes={selectedDurationMinutes}
+          enabled={showScroller}
+          onAdjustingChange={handleAdjustingChange}
+          onPreviewMinutes={setPreviewMinutes}
+          onCommitMinutes={handleCommitMinutes}
+        />
+      </Animated.View>
 
-        <Animated.View style={[styles.controlsWrap, { opacity: surroundOpacity }]}>
-          {isStopwatch ? (
+      {/* 6. Fixed Controls Slot (62px) */}
+      <Animated.View style={[styles.controlsSlot, { opacity: surroundOpacity }]}>
+        {isStopwatch ? (
+          isIdle ? (
+            <Pressable
+              onPress={handlePrimaryPress}
+              accessibilityLabel="Start stopwatch"
+              style={({ pressed }) => [
+                styles.primaryCta,
+                {
+                  backgroundColor: colors.accent,
+                  opacity: pressed ? 0.88 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.primaryCtaText, { color: accentTextColor }]}>
+                Start
+              </Text>
+            </Pressable>
+          ) : isRunning ? (
+            // Stopwatch Running: Pause (left) + Lap (right)
             <View style={styles.stopwatchControlsRow}>
               <Pressable
                 onPress={handlePrimaryPress}
-                accessibilityLabel={primaryLabel}
+                accessibilityLabel="Pause stopwatch"
                 style={({ pressed }) => [
-                  styles.stopwatchPrimaryBtn,
+                  styles.stopwatchBtn,
                   {
                     backgroundColor: colors.accent,
                     opacity: pressed ? 0.88 : 1,
@@ -334,101 +434,15 @@ export default function FocusHomeScreen() {
                 ]}
               >
                 <Text style={[styles.primaryCtaText, { color: accentTextColor }]}>
-                  {primaryLabel}
+                  Pause
                 </Text>
               </Pressable>
 
-              {isRunning ? (
-                <Pressable
-                  onPress={() => void recordLap()}
-                  accessibilityLabel="Record lap"
-                  style={({ pressed }) => [
-                    styles.stopwatchSecondaryBtn,
-                    {
-                      backgroundColor: colors.card,
-                      opacity: pressed ? 0.72 : 1,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.secondaryBtnText, { color: colors.textPrimary }]}>
-                    Lap
-                  </Text>
-                </Pressable>
-              ) : isPaused ? (
-                <Pressable
-                  onPress={() => void resetTimer()}
-                  accessibilityLabel="Save and reset stopwatch"
-                  style={({ pressed }) => [
-                    styles.stopwatchSecondaryBtn,
-                    {
-                      backgroundColor: colors.card,
-                      opacity: pressed ? 0.72 : 1,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.secondaryBtnText, { color: colors.textPrimary }]}>
-                    Reset
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : isIdle ? (
-            <>
               <Pressable
-                onPress={handlePrimaryPress}
-                accessibilityLabel={primaryLabel}
+                onPress={() => void recordLap()}
+                accessibilityLabel="Record lap"
                 style={({ pressed }) => [
-                  styles.primaryCta,
-                  {
-                    backgroundColor: colors.accent,
-                    opacity: pressed ? 0.88 : 1,
-                  },
-                ]}
-              >
-                <Text style={[styles.primaryCtaText, { color: accentTextColor }]}>
-                  {primaryLabel}
-                </Text>
-              </Pressable>
-
-              {isBreak ? (
-                <Pressable
-                  onPress={() => void skipBreak()}
-                  style={({ pressed }) => [
-                    styles.subtleAction,
-                    { opacity: pressed ? 0.6 : 1, marginTop: 8 },
-                  ]}
-                >
-                  <Text style={[styles.subtleActionText, { color: colors.textSecondary }]}>
-                    Skip break
-                  </Text>
-                </Pressable>
-              ) : null}
-            </>
-          ) : (
-            <View style={styles.activeIconRow}>
-              <Pressable
-                onPress={handlePrimaryPress}
-                accessibilityLabel={isRunning ? 'Pause session' : 'Resume session'}
-                style={({ pressed }) => [
-                  styles.iconControlPrimary,
-                  {
-                    backgroundColor: colors.accent,
-                    opacity: pressed ? 0.86 : 1,
-                  },
-                ]}
-              >
-                {isRunning ? (
-                  <Pause size={22} color={accentTextColor} fill={accentTextColor} />
-                ) : (
-                  <Play size={22} color={accentTextColor} fill={accentTextColor} />
-                )}
-              </Pressable>
-
-              <Pressable
-                onPress={() => void stopTimer()}
-                accessibilityLabel="Stop session"
-                style={({ pressed }) => [
-                  styles.iconControlSecondary,
+                  styles.stopwatchBtnSecondary,
                   {
                     backgroundColor: colors.card,
                     borderColor: colors.border,
@@ -436,12 +450,102 @@ export default function FocusHomeScreen() {
                   },
                 ]}
               >
-                <Square size={19} color={colors.danger} fill={colors.danger} />
+                <Text style={[styles.secondaryBtnText, { color: colors.textPrimary }]}>
+                  Lap
+                </Text>
               </Pressable>
             </View>
-          )}
-        </Animated.View>
-      </View>
+          ) : (
+            // Stopwatch Paused: Stop (left) + Resume (right)
+            <View style={styles.stopwatchControlsRow}>
+              <Pressable
+                onPress={() => void stopTimer()}
+                accessibilityLabel="Stop stopwatch"
+                style={({ pressed }) => [
+                  styles.stopwatchBtnSecondary,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.secondaryBtnText, { color: colors.danger }]}>
+                  Stop
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={handlePrimaryPress}
+                accessibilityLabel="Resume stopwatch"
+                style={({ pressed }) => [
+                  styles.stopwatchBtn,
+                  {
+                    backgroundColor: colors.accent,
+                    opacity: pressed ? 0.88 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.primaryCtaText, { color: accentTextColor }]}>
+                  Resume
+                </Text>
+              </Pressable>
+            </View>
+          )
+        ) : isIdle ? (
+          <Pressable
+            onPress={handlePrimaryPress}
+            accessibilityLabel={isBreak ? 'Start Break' : 'Start Focus'}
+            style={({ pressed }) => [
+              styles.primaryCta,
+              {
+                backgroundColor: colors.accent,
+                opacity: pressed ? 0.88 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.primaryCtaText, { color: accentTextColor }]}>
+              {isBreak ? 'Start Break' : 'Start Focus'}
+            </Text>
+          </Pressable>
+        ) : (
+          // Focus / Break Active: Pause/Resume + Stop icon buttons
+          <View style={styles.activeIconRow}>
+            <Pressable
+              onPress={handlePrimaryPress}
+              accessibilityLabel={isRunning ? 'Pause session' : 'Resume session'}
+              style={({ pressed }) => [
+                styles.iconControlPrimary,
+                {
+                  backgroundColor: colors.accent,
+                  opacity: pressed ? 0.86 : 1,
+                },
+              ]}
+            >
+              {isRunning ? (
+                <Pause size={22} color={accentTextColor} fill={accentTextColor} />
+              ) : (
+                <Play size={22} color={accentTextColor} fill={accentTextColor} />
+              )}
+            </Pressable>
+
+            <Pressable
+              onPress={() => void stopTimer()}
+              accessibilityLabel="Stop session"
+              style={({ pressed }) => [
+                styles.iconControlSecondary,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Square size={19} color={colors.danger} fill={colors.danger} />
+            </Pressable>
+          </View>
+        )}
+      </Animated.View>
 
       <SubjectPickerModal
         visible={subjectModalOpen}
@@ -468,7 +572,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 44,
+    height: HEADER_HEIGHT,
   },
   modeIndicator: {
     fontSize: 13,
@@ -497,12 +601,13 @@ const styles = StyleSheet.create({
     borderRadius: 1,
   },
   contextBlock: {
-    marginTop: 4,
+    marginTop: CONTEXT_TOP_GAP,
+    height: CONTEXT_HEIGHT,
     alignItems: 'flex-start',
-    gap: 2,
+    justifyContent: 'space-between',
   },
   tagTrigger: {
-    minHeight: 44,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -520,24 +625,29 @@ const styles = StyleSheet.create({
   },
   titleInput: {
     width: '100%',
-    minHeight: 44,
+    height: 44,
     fontSize: 14,
     fontFamily: 'Inter_400Regular',
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingVertical: 8,
   },
-  heroCenter: {
+  heroArea: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  lapSlot: {
+    marginTop: LAP_TOP_GAP,
+    height: LAP_SLOT_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   lapStrip: {
-    marginTop: 14,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 18,
-    width: 220,
-    maxHeight: 112,
+    width: 232,
+    height: LAP_SLOT_HEIGHT,
     overflow: 'hidden',
   },
   lapListContent: {
@@ -547,7 +657,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 34,
+    minHeight: 32,
     gap: 8,
   },
   lapLabel: {
@@ -562,12 +672,16 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_600SemiBold',
     fontVariant: ['tabular-nums'],
   },
-  bottomArea: {
+  scrollerSlot: {
+    height: SCROLLER_SLOT_HEIGHT,
     alignItems: 'center',
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
   },
-  controlsWrap: {
+  controlsSlot: {
+    marginTop: CONTROLS_TOP_GAP,
+    height: CONTROLS_SLOT_HEIGHT,
     alignItems: 'center',
+    justifyContent: 'center',
     width: '100%',
   },
   primaryCta: {
@@ -606,17 +720,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  stopwatchPrimaryBtn: {
-    width: 136,
+  stopwatchBtn: {
+    width: 128,
     height: 46,
     borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stopwatchSecondaryBtn: {
-    width: 100,
+  stopwatchBtnSecondary: {
+    width: 112,
     height: 46,
     borderRadius: 23,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -626,7 +741,7 @@ const styles = StyleSheet.create({
   },
   subtleAction: {
     minHeight: 44,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },

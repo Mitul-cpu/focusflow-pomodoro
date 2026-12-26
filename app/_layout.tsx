@@ -15,7 +15,7 @@ import { AppProvider, useApp } from '@/context/AppContext';
 import { useTheme } from '@/theme/ThemeContext';
 
 function RootNavigator() {
-  const { isReady, toastMessage, appRootRef } = useApp();
+  const { isReady, toastMessage } = useApp();
   const { colors, resolvedTheme } = useTheme();
 
   if (!isReady) {
@@ -23,11 +23,7 @@ function RootNavigator() {
   }
 
   return (
-    <View
-      ref={appRootRef}
-      collapsable={false}
-      style={[styles.container, { backgroundColor: colors.background }]}
-    >
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
         <Stack.Screen name="index" />

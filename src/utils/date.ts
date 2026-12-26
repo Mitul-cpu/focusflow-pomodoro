@@ -53,6 +53,17 @@ export function formatTimerClock(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+export function formatCountdownParts(totalSeconds: number): { hhmm: string; seconds: string } {
+  const clamped = Math.max(0, Math.ceil(totalSeconds));
+  const hours = Math.floor(clamped / 3600);
+  const mins = Math.floor((clamped % 3600) / 60);
+  const secs = clamped % 60;
+  return {
+    hhmm: `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
+    seconds: String(secs).padStart(2, '0'),
+  };
+}
+
 export function formatStopwatchClock(totalMs: number): string {
   const clamped = Math.max(0, totalMs);
   const totalSeconds = Math.floor(clamped / 1000);

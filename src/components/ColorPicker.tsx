@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Image,
   KeyboardAvoidingView,
   LayoutChangeEvent,
   Modal,
@@ -14,19 +13,15 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { ChevronDown, Pipette, Plus, X } from 'lucide-react-native';
-import Svg, { Defs, LinearGradient, Pattern, Rect, Stop } from 'react-native-svg';
-import * as UPNG from 'upng-js';
-import { captureRef } from 'react-native-view-shot';
+import { ChevronDown, Plus, X } from 'lucide-react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useApp } from '@/context/AppContext';
-import { DEFAULT_SAVED_COLORS } from '@/theme/colors';
+import { DEFAULT_SAVED_COLORS, getContrastTextColor } from '@/theme/colors';
 import { useTheme } from '@/theme/ThemeContext';
 import {
-  base64ToUint8Array,
   clamp,
   hslaToHsva,
   HSVA,
-  hsvaToCssRgba,
   hsvaToHex,
   hsvaToHsla,
   hsvaToRgba,
@@ -45,13 +40,6 @@ export interface ColorPickerProps {
   onClose: () => void;
 }
 
-interface SnapshotData {
-  uri: string;
-  width: number;
-  height: number;
-  rgba: Uint8Array;
-}
-
 export function ColorPicker({
   visible = true,
   initialColor = DEFAULT_COLOR,
@@ -60,11 +48,9 @@ export function ColorPicker({
 }: ColorPickerProps) {
   const { colors: themeColors, resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
-  const { savedColors, addSavedColor, removeSavedColor, appRootRef, showToast } =
-    useApp();
-  const { width: screenW, height: screenH } = useWindowDimensions();
+  const { savedColors, addSavedColor, removeSavedColor } = useApp();
+  const { width: screenW } = useWindowDimensions();
 
-  // Palette tokens tuned for light (#FCFCFC spec) and true-black dark mode
   const ui = useMemo(
     () =>
       isDark
@@ -93,70 +79,53 @@ export function ColorPicker({
     [isDark]
   );
 
-  // One source of truth: HSVA
-  const [hsva, setHsva] = useState<HSVA>(() =>
-    parseHexToHsva(initialColor || DEFAULT_COLOR, 240) ?? {
-      h: 240,
-      s: 0.57,
-      v: 0.84,
-      a: 1,
-    }
-  );
+  // One source of truth: HSV (always 100% opaque, a = 1)
+  const [hsva, setHsva] = useState<HSVA>(() => {
+    const parsed = parseHexToHsva(initialColor || DEFAULT_COLOR, 240);
+    return parsed ? { ...parsed, a: 1 } : { h: 240, s: 0.57, v: 0.84, a: 1 };
+  });
   const hsvaRef = useRef(hsva);
   hsvaRef.current = hsva;
 
   const [format, setFormat] = useState<ColorFormat>('RGB');
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
 
-  // Editable text fields (synced from HSVA when not actively typing)
+  // Editable text fields (synced from HSV when not actively typing)
   const [hexText, setHexText] = useState('');
   const [f1, setF1] = useState('');
   const [f2, setF2] = useState('');
   const [f3, setF3] = useState('');
-  const [alphaText, setAlphaText] = useState('100');
   const isTypingRef = useRef(false);
 
-  // Layout widths measured dynamically for pixel-accurate drag mapping
-  const [areaWidth, setAreaWidth] = useState(320);
-  const [sliderWidth, setSliderWidth] = useState(260);
-  const areaWidthRef = useRef(320);
-  areaWidthRef.current = areaWidth;
-  const sliderWidthRef = useRef(260);
-  sliderWidthRef.current = sliderWidth;
-
-  // Eyedropper state
-  const [snapshot, setSnapshot] = useState<SnapshotData | null>(null);
-  const [loupePos, setLoupePos] = useState<{ x: number; y: number; hex: string } | null>(
-    null
-  );
-  const snapshotRef = useRef<SnapshotData | null>(null);
-  snapshotRef.current = snapshot;
+  // Full content width measured dynamically for color area & hue slider alignment
+  const [contentWidth, setContentWidth] = useState(320);
+  const contentWidthRef = useRef(320);
+  contentWidthRef.current = contentWidth;
 
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  // Re-initialize when opened with a new initialColor
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Re-initialize draft color when opened; closing without Apply keeps old color
   useEffect(() => {
     if (visible) {
-      const parsed = parseHexToHsva(initialColor || DEFAULT_COLOR, 240) ?? {
-        h: 240,
-        s: 0.57,
-        v: 0.84,
-        a: 1,
-      };
-      hsvaRef.current = parsed;
-      setHsva(parsed);
+      const parsed = parseHexToHsva(initialColor || DEFAULT_COLOR, 240);
+      const next = parsed ? { ...parsed, a: 1 } : { h: 240, s: 0.57, v: 0.84, a: 1 };
+      hsvaRef.current = next;
+      isTypingRef.current = false;
+      setHsva(next);
       setFormatMenuOpen(false);
     }
   }, [visible, initialColor]);
 
-  // Sync text inputs whenever HSVA or format changes (unless user is mid-typing)
+  // Sync text inputs whenever HSV or format changes (unless user is mid-typing)
   useEffect(() => {
     if (isTypingRef.current) return;
     const rgba = hsvaToRgba(hsva);
     const hsla = hsvaToHsla(hsva);
     setHexText(hsvaToHex(hsva, false).replace('#', ''));
-    setAlphaText(String(Math.round(hsva.a * 100)));
     if (format === 'RGB') {
       setF1(String(rgba.r));
       setF2(String(rgba.g));
@@ -172,16 +141,15 @@ export function ColorPicker({
     }
   }, [hsva, format]);
 
-  const commitHsva = useCallback((next: HSVA) => {
+  const updateDraftHsv = useCallback((next: HSVA) => {
     const clamped: HSVA = {
       h: ((next.h % 360) + 360) % 360,
       s: clamp(next.s, 0, 1),
       v: clamp(next.v, 0, 1),
-      a: clamp(next.a, 0, 1),
+      a: 1,
     };
     hsvaRef.current = clamped;
     setHsva(clamped);
-    onChangeRef.current(hsvaToHex(clamped, false));
   }, []);
 
   // --- 2D Saturation / Brightness Area PanResponder ---
@@ -192,31 +160,34 @@ export function ColorPicker({
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (evt) => {
+        isTypingRef.current = false;
         const { locationX, locationY } = evt.nativeEvent;
         areaStartRef.current = { x: locationX, y: locationY };
-        const w = Math.max(1, areaWidthRef.current);
-        const h = 256;
-        commitHsva({
+        const w = Math.max(1, contentWidthRef.current);
+        const h = 228;
+        updateDraftHsv({
           ...hsvaRef.current,
           s: clamp(locationX / w, 0, 1),
           v: clamp(1 - locationY / h, 0, 1),
+          a: 1,
         });
       },
       onPanResponderMove: (_, gesture) => {
-        const w = Math.max(1, areaWidthRef.current);
-        const h = 256;
+        const w = Math.max(1, contentWidthRef.current);
+        const h = 228;
         const x = areaStartRef.current.x + gesture.dx;
         const y = areaStartRef.current.y + gesture.dy;
-        commitHsva({
+        updateDraftHsv({
           ...hsvaRef.current,
           s: clamp(x / w, 0, 1),
           v: clamp(1 - y / h, 0, 1),
+          a: 1,
         });
       },
     })
   ).current;
 
-  // --- Hue Slider PanResponder ---
+  // --- Full-Width Hue Slider PanResponder ---
   const hueStartRef = useRef(0);
   const huePan = useRef(
     PanResponder.create({
@@ -224,129 +195,19 @@ export function ColorPicker({
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (evt) => {
+        isTypingRef.current = false;
         const x = evt.nativeEvent.locationX;
         hueStartRef.current = x;
-        const w = Math.max(1, sliderWidthRef.current);
-        commitHsva({ ...hsvaRef.current, h: clamp(x / w, 0, 1) * 360 });
+        const w = Math.max(1, contentWidthRef.current);
+        updateDraftHsv({ ...hsvaRef.current, h: clamp(x / w, 0, 1) * 360, a: 1 });
       },
       onPanResponderMove: (_, gesture) => {
-        const w = Math.max(1, sliderWidthRef.current);
+        const w = Math.max(1, contentWidthRef.current);
         const x = hueStartRef.current + gesture.dx;
-        commitHsva({ ...hsvaRef.current, h: clamp(x / w, 0, 1) * 360 });
+        updateDraftHsv({ ...hsvaRef.current, h: clamp(x / w, 0, 1) * 360, a: 1 });
       },
     })
   ).current;
-
-  // --- Alpha Slider PanResponder ---
-  const alphaStartRef = useRef(0);
-  const alphaPan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (evt) => {
-        const x = evt.nativeEvent.locationX;
-        alphaStartRef.current = x;
-        const w = Math.max(1, sliderWidthRef.current);
-        commitHsva({ ...hsvaRef.current, a: clamp(x / w, 0, 1) });
-      },
-      onPanResponderMove: (_, gesture) => {
-        const w = Math.max(1, sliderWidthRef.current);
-        const x = alphaStartRef.current + gesture.dx;
-        commitHsva({ ...hsvaRef.current, a: clamp(x / w, 0, 1) });
-      },
-    })
-  ).current;
-
-  // --- Eyedropper (Snapshot + Pure-JS PNG Decode + Magnifier) ---
-  const samplePixelAt = useCallback((x: number, y: number): string | null => {
-    const snap = snapshotRef.current;
-    if (!snap) return null;
-    const px = Math.floor(clamp(x / screenW, 0, 0.999) * snap.width);
-    const py = Math.floor(clamp(y / screenH, 0, 0.999) * snap.height);
-    const idx = (py * snap.width + px) * 4;
-    if (idx + 2 >= snap.rgba.length) return null;
-    const r = snap.rgba[idx];
-    const g = snap.rgba[idx + 1];
-    const b = snap.rgba[idx + 2];
-    const hex = hsvaToHex(rgbaToHsva({ r, g, b, a: 1 }, hsvaRef.current.h), false);
-    return hex;
-  }, [screenW, screenH]);
-
-  const eyedropperPan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (evt) => {
-        const { pageX, pageY } = evt.nativeEvent;
-        const hex = samplePixelAt(pageX, pageY);
-        if (hex) {
-          setLoupePos({ x: pageX, y: pageY, hex });
-        }
-      },
-      onPanResponderMove: (evt) => {
-        const { pageX, pageY } = evt.nativeEvent;
-        const hex = samplePixelAt(pageX, pageY);
-        if (hex) {
-          setLoupePos({ x: pageX, y: pageY, hex });
-        }
-      },
-      onPanResponderRelease: (evt) => {
-        const { pageX, pageY } = evt.nativeEvent;
-        const hex = samplePixelAt(pageX, pageY);
-        if (hex) {
-          const parsed = parseHexToHsva(hex, hsvaRef.current.h);
-          if (parsed) commitHsva({ ...parsed, a: hsvaRef.current.a });
-          showToast(`Picked ${hex}`);
-        }
-        setLoupePos(null);
-        setSnapshot(null);
-      },
-      onPanResponderTerminate: () => {
-        setLoupePos(null);
-        setSnapshot(null);
-      },
-    })
-  ).current;
-
-  const handleOpenEyedropper = async () => {
-    if (Platform.OS === 'web') {
-      showToast('Eyedropper works on mobile app');
-      return;
-    }
-    try {
-      if (!appRootRef.current) {
-        showToast('Screen snapshot unavailable');
-        return;
-      }
-      const base64 = await captureRef(appRootRef.current, {
-        format: 'png',
-        quality: 0.7,
-        result: 'base64',
-        width: 220,
-      });
-      const bytes = base64ToUint8Array(base64);
-      const decoded = UPNG.decode(bytes.buffer as ArrayBuffer);
-      const frames = UPNG.toRGBA8(decoded);
-      if (!frames?.[0]) {
-        showToast('Could not read snapshot pixels');
-        return;
-      }
-      setSnapshot({
-        uri: `data:image/png;base64,${base64}`,
-        width: decoded.width,
-        height: decoded.height,
-        rgba: new Uint8Array(frames[0]),
-      });
-      setLoupePos({
-        x: screenW / 2,
-        y: screenH / 2,
-        hex: hsvaToHex(hsvaRef.current, false),
-      });
-    } catch {
-      showToast('Could not capture screen');
-    }
-  };
 
   // --- Input handlers with validation ---
   const handleChannelEdit = (idx: 1 | 2 | 3, val: string) => {
@@ -363,17 +224,15 @@ export function ColorPicker({
 
     if (format === 'RGB') {
       if (n1 <= 255 && n2 <= 255 && n3 <= 255) {
-        commitHsva(
-          rgbaToHsva({ r: n1, g: n2, b: n3, a: hsvaRef.current.a }, hsvaRef.current.h)
-        );
+        updateDraftHsv(rgbaToHsva({ r: n1, g: n2, b: n3, a: 1 }, hsvaRef.current.h));
       }
     } else if (format === 'HSL') {
       if (n1 <= 360 && n2 <= 100 && n3 <= 100) {
-        commitHsva(hslaToHsva({ h: n1, s: n2, l: n3, a: hsvaRef.current.a }));
+        updateDraftHsv(hslaToHsva({ h: n1, s: n2, l: n3, a: 1 }));
       }
     } else if (format === 'HSB') {
       if (n1 <= 360 && n2 <= 100 && n3 <= 100) {
-        commitHsva({ h: n1, s: n2 / 100, v: n3 / 100, a: hsvaRef.current.a });
+        updateDraftHsv({ h: n1, s: n2 / 100, v: n3 / 100, a: 1 });
       }
     }
   };
@@ -385,32 +244,24 @@ export function ColorPicker({
     if (cleaned.length === 3 || cleaned.length === 6) {
       const parsed = parseHexToHsva(cleaned, hsvaRef.current.h);
       if (parsed) {
-        commitHsva({ ...parsed, a: hsvaRef.current.a });
+        updateDraftHsv({ ...parsed, a: 1 });
       }
-    }
-  };
-
-  const handleAlphaEdit = (val: string) => {
-    isTypingRef.current = true;
-    const digits = val.replace(/[^0-9]/g, '').slice(0, 3);
-    setAlphaText(digits);
-    const n = parseInt(digits, 10);
-    if (!Number.isNaN(n) && n >= 0 && n <= 100) {
-      commitHsva({ ...hsvaRef.current, a: n / 100 });
     }
   };
 
   const handleInputBlur = () => {
     isTypingRef.current = false;
-    // Snap displayed strings back to valid HSVA source of truth
     const rgba = hsvaToRgba(hsvaRef.current);
     const hsla = hsvaToHsla(hsvaRef.current);
     setHexText(hsvaToHex(hsvaRef.current, false).replace('#', ''));
-    setAlphaText(String(Math.round(hsvaRef.current.a * 100)));
     if (format === 'RGB') {
-      setF1(String(rgba.r)); setF2(String(rgba.g)); setF3(String(rgba.b));
+      setF1(String(rgba.r));
+      setF2(String(rgba.g));
+      setF3(String(rgba.b));
     } else if (format === 'HSL') {
-      setF1(String(hsla.h)); setF2(String(hsla.s)); setF3(String(hsla.l));
+      setF1(String(hsla.h));
+      setF2(String(hsla.s));
+      setF3(String(hsla.l));
     } else if (format === 'HSB') {
       setF1(String(Math.round(hsvaRef.current.h)));
       setF2(String(Math.round(hsvaRef.current.s * 100)));
@@ -418,17 +269,22 @@ export function ColorPicker({
     }
   };
 
+  const handleApply = () => {
+    const finalHex = hsvaToHex(hsvaRef.current, false);
+    onChangeRef.current(finalHex);
+    onCloseRef.current();
+  };
+
   const pureHueHex = useMemo(
     () => hsvaToHex({ h: hsva.h, s: 1, v: 1, a: 1 }, false),
     [hsva.h]
   );
   const currentHex = useMemo(() => hsvaToHex(hsva, false), [hsva]);
-  const currentCss = useMemo(() => hsvaToCssRgba(hsva), [hsva]);
+  const previewTextColor = useMemo(() => getContrastTextColor(currentHex), [currentHex]);
 
-  const thumbX = hsva.s * areaWidth;
-  const thumbY = (1 - hsva.v) * 256;
-  const hueX = (hsva.h / 360) * sliderWidth;
-  const alphaX = hsva.a * sliderWidth;
+  const thumbX = hsva.s * contentWidth;
+  const thumbY = (1 - hsva.v) * 228;
+  const hueX = (hsva.h / 360) * contentWidth;
 
   const displaySwatches = savedColors.length > 0 ? savedColors : DEFAULT_SAVED_COLORS;
 
@@ -474,17 +330,22 @@ export function ColorPicker({
             </Pressable>
           </View>
 
-          {/* 2. True HSV 2D Color Area (256 high, 10 radius) */}
-          <View style={styles.colorAreaWrap}>
+          {/* 2. True HSV 2D Color Area (measured width aligned with Hue slider) */}
+          <View
+            style={styles.colorAreaWrap}
+            onLayout={(e: LayoutChangeEvent) =>
+              setContentWidth(e.nativeEvent.layout.width)
+            }
+          >
             <View
-              onLayout={(e: LayoutChangeEvent) =>
-                setAreaWidth(e.nativeEvent.layout.width)
-              }
               {...areaPan.panHandlers}
               accessibilityLabel="Saturation and brightness area"
-              style={styles.colorArea}
+              style={[
+                styles.colorArea,
+                Platform.OS === 'web' ? ({ touchAction: 'none' } as never) : null,
+              ]}
             >
-              <Svg width="100%" height={256} style={StyleSheet.absoluteFill}>
+              <Svg width="100%" height={228} style={StyleSheet.absoluteFill}>
                 <Defs>
                   <LinearGradient id="cpSat" x1="0" y1="0" x2="1" y2="0">
                     <Stop offset="0" stopColor="#FFFFFF" stopOpacity="1" />
@@ -495,8 +356,8 @@ export function ColorPicker({
                     <Stop offset="1" stopColor="#000000" stopOpacity="1" />
                   </LinearGradient>
                 </Defs>
-                <Rect x="0" y="0" width="100%" height={256} fill="url(#cpSat)" />
-                <Rect x="0" y="0" width="100%" height={256} fill="url(#cpVal)" />
+                <Rect x="0" y="0" width="100%" height={228} fill="url(#cpSat)" />
+                <Rect x="0" y="0" width="100%" height={228} fill="url(#cpVal)" />
               </Svg>
             </View>
 
@@ -506,111 +367,51 @@ export function ColorPicker({
                 styles.areaThumb,
                 {
                   backgroundColor: currentHex,
-                  left: clamp(thumbX - 13, -13, areaWidth - 13),
-                  top: clamp(thumbY - 13, -13, 256 - 13),
+                  left: clamp(thumbX - 13, -13, contentWidth - 13),
+                  top: clamp(thumbY - 13, -13, 228 - 13),
                 },
               ]}
             />
           </View>
 
-          {/* 3. Eyedropper + Stacked Hue & Alpha Sliders */}
-          <View style={styles.sliderRow}>
-            <Pressable
-              onPress={() => void handleOpenEyedropper()}
-              accessibilityLabel="Sample color from screen"
-              style={styles.eyedropperBtn}
-            >
-              <Pipette size={20} strokeWidth={1.8} color={ui.icon} />
-            </Pressable>
-
+          {/* 3. Full-Width Hue Slider (aligned with Color Area) */}
+          <View
+            {...huePan.panHandlers}
+            hitSlop={{ top: 9, bottom: 9 }}
+            accessibilityLabel="Hue slider"
+            style={[
+              styles.hueSliderTouch,
+              Platform.OS === 'web' ? ({ touchAction: 'none' } as never) : null,
+            ]}
+          >
+            <View style={styles.sliderTrack}>
+              <Svg width="100%" height={12} style={StyleSheet.absoluteFill}>
+                <Defs>
+                  <LinearGradient id="cpHue" x1="0" y1="0" x2="1" y2="0">
+                    <Stop offset="0" stopColor="#FF0000" />
+                    <Stop offset="0.167" stopColor="#FFFF00" />
+                    <Stop offset="0.333" stopColor="#00FF00" />
+                    <Stop offset="0.5" stopColor="#00FFFF" />
+                    <Stop offset="0.667" stopColor="#0000FF" />
+                    <Stop offset="0.833" stopColor="#FF00FF" />
+                    <Stop offset="1" stopColor="#FF0000" />
+                  </LinearGradient>
+                </Defs>
+                <Rect x="0" y="0" width="100%" height={12} rx={6} fill="url(#cpHue)" />
+              </Svg>
+            </View>
             <View
-              style={styles.slidersStack}
-              onLayout={(e: LayoutChangeEvent) =>
-                setSliderWidth(e.nativeEvent.layout.width)
-              }
+              pointerEvents="none"
+              style={[
+                styles.sliderThumb,
+                { left: clamp(hueX - 11, 0, Math.max(0, contentWidth - 22)) },
+              ]}
             >
-              {/* Hue Slider */}
-              <View
-                {...huePan.panHandlers}
-                hitSlop={{ top: 9, bottom: 9 }}
-                accessibilityLabel="Hue slider"
-                style={styles.sliderTouch}
-              >
-                <View style={styles.sliderTrack}>
-                  <Svg width="100%" height={10} style={StyleSheet.absoluteFill}>
-                    <Defs>
-                      <LinearGradient id="cpHue" x1="0" y1="0" x2="1" y2="0">
-                        <Stop offset="0" stopColor="#FF0000" />
-                        <Stop offset="0.167" stopColor="#FFFF00" />
-                        <Stop offset="0.333" stopColor="#00FF00" />
-                        <Stop offset="0.5" stopColor="#00FFFF" />
-                        <Stop offset="0.667" stopColor="#0000FF" />
-                        <Stop offset="0.833" stopColor="#FF00FF" />
-                        <Stop offset="1" stopColor="#FF0000" />
-                      </LinearGradient>
-                    </Defs>
-                    <Rect x="0" y="0" width="100%" height={10} rx={5} fill="url(#cpHue)" />
-                  </Svg>
-                </View>
-                <View
-                  pointerEvents="none"
-                  style={[
-                    styles.sliderThumb,
-                    { left: clamp(hueX - 10, 0, Math.max(0, sliderWidth - 20)) },
-                  ]}
-                >
-                  <View
-                    style={[styles.sliderThumbDot, { backgroundColor: pureHueHex }]}
-                  />
-                </View>
-              </View>
-
-              {/* Alpha Slider over Checkerboard */}
-              <View
-                {...alphaPan.panHandlers}
-                hitSlop={{ top: 9, bottom: 9 }}
-                accessibilityLabel="Opacity slider"
-                style={[styles.sliderTouch, { marginTop: 0 }]}
-              >
-                <View style={styles.sliderTrack}>
-                  <Svg width="100%" height={10} style={StyleSheet.absoluteFill}>
-                    <Defs>
-                      <Pattern
-                        id="checker"
-                        width="8"
-                        height="8"
-                        patternUnits="userSpaceOnUse"
-                      >
-                        <Rect x="0" y="0" width="4" height="4" fill="#D4D6DC" />
-                        <Rect x="4" y="0" width="4" height="4" fill="#FFFFFF" />
-                        <Rect x="0" y="4" width="4" height="4" fill="#FFFFFF" />
-                        <Rect x="4" y="4" width="4" height="4" fill="#D4D6DC" />
-                      </Pattern>
-                      <LinearGradient id="cpAlpha" x1="0" y1="0" x2="1" y2="0">
-                        <Stop offset="0" stopColor={currentHex} stopOpacity="0" />
-                        <Stop offset="1" stopColor={currentHex} stopOpacity="1" />
-                      </LinearGradient>
-                    </Defs>
-                    <Rect x="0" y="0" width="100%" height={10} rx={5} fill="url(#checker)" />
-                    <Rect x="0" y="0" width="100%" height={10} rx={5} fill="url(#cpAlpha)" />
-                  </Svg>
-                </View>
-                <View
-                  pointerEvents="none"
-                  style={[
-                    styles.sliderThumb,
-                    { left: clamp(alphaX - 10, 0, Math.max(0, sliderWidth - 20)) },
-                  ]}
-                >
-                  <View
-                    style={[styles.sliderThumbDot, { backgroundColor: currentCss }]}
-                  />
-                </View>
-              </View>
+              <View style={[styles.sliderThumbDot, { backgroundColor: pureHueHex }]} />
             </View>
           </View>
 
-          {/* 4. Format Dropdown & Segmented Input Row (40 high) */}
+          {/* 4. Format Dropdown & Segmented Input Row (no opacity / % field) */}
           <View style={styles.inputRow}>
             <View style={styles.dropdownWrap}>
               <Pressable
@@ -672,22 +473,19 @@ export function ColorPicker({
               ]}
             >
               {format === 'HEX' ? (
-                <>
-                  <View style={styles.hexCell}>
-                    <Text style={[styles.prefixSymbol, { color: ui.subText }]}>#</Text>
-                    <TextInput
-                      value={hexText}
-                      onChangeText={handleHexEdit}
-                      onBlur={handleInputBlur}
-                      maxLength={6}
-                      autoCapitalize="characters"
-                      autoCorrect={false}
-                      accessibilityLabel="Hex color value"
-                      style={[styles.cellInput, { color: ui.headerText }]}
-                    />
-                  </View>
-                  <View style={[styles.inputDivider, { backgroundColor: ui.divider }]} />
-                </>
+                <View style={styles.hexCell}>
+                  <Text style={[styles.prefixSymbol, { color: ui.subText }]}>#</Text>
+                  <TextInput
+                    value={hexText}
+                    onChangeText={handleHexEdit}
+                    onBlur={handleInputBlur}
+                    maxLength={6}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    accessibilityLabel="Hex color value"
+                    style={[styles.cellInput, { color: ui.headerText }]}
+                  />
+                </View>
               ) : (
                 <>
                   <TextInput
@@ -725,22 +523,8 @@ export function ColorPicker({
                     }
                     style={[styles.numCell, { color: ui.headerText }]}
                   />
-                  <View style={[styles.inputDivider, { backgroundColor: ui.divider }]} />
                 </>
               )}
-
-              <View style={styles.alphaCell}>
-                <TextInput
-                  value={alphaText}
-                  onChangeText={handleAlphaEdit}
-                  onBlur={handleInputBlur}
-                  keyboardType="number-pad"
-                  maxLength={3}
-                  accessibilityLabel="Alpha percentage"
-                  style={[styles.alphaInput, { color: ui.headerText }]}
-                />
-                <Text style={[styles.percentSymbol, { color: '#8C8D9A' }]}>%</Text>
-              </View>
             </View>
           </View>
 
@@ -758,7 +542,7 @@ export function ColorPicker({
             </Pressable>
           </View>
 
-          {/* 6. Swatches Row (22 circles, 10 gap, horizontal scroll) */}
+          {/* 6. Swatches Row */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -773,7 +557,7 @@ export function ColorPicker({
                     const parsed = parseHexToHsva(hex, hsvaRef.current.h);
                     if (parsed) {
                       isTypingRef.current = false;
-                      commitHsva({ ...parsed, a: 1 });
+                      updateDraftHsv({ ...parsed, a: 1 });
                     }
                   }}
                   onLongPress={() => void removeSavedColor(hex)}
@@ -796,37 +580,41 @@ export function ColorPicker({
               );
             })}
           </ScrollView>
+
+          {/* 7. Live Button Preview + Apply Action */}
+          <View style={[styles.footerRow, { borderTopColor: ui.divider }]}>
+            <View style={styles.previewWrap}>
+              <Text style={[styles.previewLabel, { color: ui.subText }]}>
+                Preview
+              </Text>
+              <View
+                style={[styles.previewBtn, { backgroundColor: currentHex }]}
+                accessibilityLabel={`Button preview ${currentHex}`}
+              >
+                <Text style={[styles.previewBtnText, { color: previewTextColor }]}>
+                  Start Focus
+                </Text>
+              </View>
+            </View>
+
+            <Pressable
+              onPress={handleApply}
+              accessibilityLabel="Apply selected color"
+              style={({ pressed }) => [
+                styles.applyBtn,
+                {
+                  backgroundColor: currentHex,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.applyBtnText, { color: previewTextColor }]}>
+                Apply
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </KeyboardAvoidingView>
-
-      {/* Full-Screen Eyedropper Snapshot Overlay with Magnifier */}
-      {snapshot ? (
-        <Modal visible transparent animationType="fade">
-          <View style={styles.snapOverlay} {...eyedropperPan.panHandlers}>
-            <Image
-              source={{ uri: snapshot.uri }}
-              style={StyleSheet.absoluteFill}
-              resizeMode="cover"
-            />
-            {loupePos ? (
-              <View
-                pointerEvents="none"
-                style={[
-                  styles.loupe,
-                  {
-                    left: clamp(loupePos.x - 36, 12, screenW - 84),
-                    top: clamp(loupePos.y - 98, 36, screenH - 120),
-                    borderColor: '#FFFFFF',
-                    backgroundColor: loupePos.hex,
-                  },
-                ]}
-              >
-                <Text style={styles.loupeHex}>{loupePos.hex}</Text>
-              </View>
-            ) : null}
-          </View>
-        </Modal>
-      ) : null}
     </Modal>
   );
 }
@@ -869,12 +657,12 @@ const styles = StyleSheet.create({
   },
   colorAreaWrap: {
     width: '100%',
-    height: 256,
+    height: 228,
     position: 'relative',
   },
   colorArea: {
     width: '100%',
-    height: 256,
+    height: 228,
     borderRadius: 10,
     overflow: 'hidden',
   },
@@ -891,43 +679,29 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 4,
   },
-  sliderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  hueSliderTouch: {
+    width: '100%',
+    height: 28,
     marginTop: 18,
-    gap: 10,
-  },
-  eyedropperBtn: {
-    width: 44,
-    height: 44,
-    marginLeft: -10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  slidersStack: {
-    flex: 1,
-    gap: 0,
-  },
-  sliderTouch: {
-    height: 26,
     justifyContent: 'center',
     position: 'relative',
   },
   sliderTrack: {
-    height: 10,
-    borderRadius: 5,
+    width: '100%',
+    height: 12,
+    borderRadius: 6,
     overflow: 'hidden',
   },
   sliderThumb: {
     position: 'absolute',
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000000',
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.22,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 1 },
     elevation: 3,
@@ -941,7 +715,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     height: 40,
-    marginTop: 18,
+    marginTop: 16,
     gap: 8,
     zIndex: 10,
   },
@@ -1003,16 +777,16 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   hexCell: {
-    flex: 2.6,
+    flex: 1,
     height: 40,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
   },
   prefixSymbol: {
     fontSize: 13,
     fontFamily: 'Inter_500Medium',
-    marginRight: 2,
+    marginRight: 3,
   },
   cellInput: {
     flex: 1,
@@ -1022,34 +796,12 @@ const styles = StyleSheet.create({
     padding: 0,
     fontVariant: ['tabular-nums'],
   },
-  alphaCell: {
-    width: 56,
-    height: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  alphaInput: {
-    width: 30,
-    height: 40,
-    fontSize: 13,
-    fontFamily: 'Inter_500Medium',
-    textAlign: 'right',
-    padding: 0,
-    fontVariant: ['tabular-nums'],
-  },
-  percentSymbol: {
-    fontSize: 12,
-    fontFamily: 'Inter_500Medium',
-    marginLeft: 1,
-  },
   savedHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 18,
-    marginBottom: 8,
+    marginTop: 14,
+    marginBottom: 4,
   },
   savedTitle: {
     fontSize: 16,
@@ -1088,28 +840,45 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
   },
-  snapOverlay: {
-    flex: 1,
-    backgroundColor: '#000000',
+  footerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 12,
   },
-  loupe: {
-    position: 'absolute',
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    borderWidth: 3,
+  previewWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  previewLabel: {
+    fontSize: 12,
+    fontFamily: 'Inter_500Medium',
+  },
+  previewBtn: {
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 10,
   },
-  loupeHex: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontFamily: 'Inter_700Bold',
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 4,
-    overflow: 'hidden',
+  previewBtnText: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  applyBtn: {
+    minWidth: 96,
+    height: 44,
+    paddingHorizontal: 20,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  applyBtnText: {
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
   },
 });

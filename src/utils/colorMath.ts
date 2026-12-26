@@ -149,30 +149,3 @@ export function parseHexToHsva(input: string, fallbackHue = 240): HSVA | null {
   }
   return null;
 }
-
-export function base64ToUint8Array(base64: string): Uint8Array {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  const clean = base64.replace(/[^A-Za-z0-9+/=]/g, '');
-  const len = clean.length;
-  let bufferLength = len * 0.75;
-  if (clean.endsWith('==')) bufferLength -= 2;
-  else if (clean.endsWith('=')) bufferLength -= 1;
-
-  const bytes = new Uint8Array(Math.max(0, Math.floor(bufferLength)));
-  let p = 0;
-  for (let i = 0; i < len; i += 4) {
-    const e1 = chars.indexOf(clean[i]);
-    const e2 = chars.indexOf(clean[i + 1]);
-    const e3 = chars.indexOf(clean[i + 2]);
-    const e4 = chars.indexOf(clean[i + 3]);
-
-    const c1 = (e1 << 2) | (e2 >> 4);
-    const c2 = ((e2 & 15) << 4) | (e3 >> 2);
-    const c3 = ((e3 & 3) << 6) | e4;
-
-    if (p < bytes.length) bytes[p++] = c1;
-    if (e3 !== -1 && p < bytes.length) bytes[p++] = c2;
-    if (e4 !== -1 && p < bytes.length) bytes[p++] = c3;
-  }
-  return bytes;
-}

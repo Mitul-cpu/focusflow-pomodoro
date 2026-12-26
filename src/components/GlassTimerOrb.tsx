@@ -1,9 +1,8 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Line } from 'react-native-svg';
+import Svg, { Circle } from 'react-native-svg';
 import { useTheme } from '@/theme/ThemeContext';
-import { StopwatchLap } from '@/types';
-import { formatStopwatchClock, formatTimerClock } from '@/utils/date';
+import { formatCountdownParts, formatStopwatchClock } from '@/utils/date';
 
 interface GlassTimerOrbProps {
   size: number;
@@ -11,7 +10,7 @@ interface GlassTimerOrbProps {
   progress: number; // 0 to 1 for timer mode
   remainingSeconds: number;
   stopwatchElapsedMs: number;
-  laps?: StopwatchLap[];
+  showSeconds?: boolean;
 }
 
 export function GlassTimerOrb({
@@ -20,7 +19,7 @@ export function GlassTimerOrb({
   progress,
   remainingSeconds,
   stopwatchElapsedMs,
-  laps = [],
+  showSeconds = false,
 }: GlassTimerOrbProps) {
   const { colors } = useTheme();
   const strokeWidth = mode === 'stopwatch' ? 2 : 3;
@@ -38,6 +37,20 @@ export function GlassTimerOrb({
   const orbitAngle = orbitFraction * 2 * Math.PI - Math.PI / 2;
   const dotX = center + radius * Math.cos(orbitAngle);
   const dotY = center + radius * Math.sin(orbitAngle);
+
+  const countdown = formatCountdownParts(remainingSeconds);
+  const mainFontSize =
+    mode === 'stopwatch'
+      ? size < 210
+        ? 34
+        : size < 245
+        ? 40
+        : 46
+      : size < 210
+      ? 40
+      : size < 245
+      ? 48
+      : 56;
 
   return (
     <View style={[styles.outerWrap, { width: svgSize, height: svgSize }]}>
@@ -70,31 +83,7 @@ export function GlassTimerOrb({
 
         {mode === 'stopwatch' ? (
           <>
-            {/* Lap tick/pin markers directly on the ring */}
-            {laps.map((lap) => {
-              const lapFrac = (lap.elapsedMs % 60000) / 60000;
-              const lapAngle = lapFrac * 2 * Math.PI - Math.PI / 2;
-              const innerR = radius - 6;
-              const outerR = radius + 6;
-              const x1 = center + innerR * Math.cos(lapAngle);
-              const y1 = center + innerR * Math.sin(lapAngle);
-              const x2 = center + outerR * Math.cos(lapAngle);
-              const y2 = center + outerR * Math.sin(lapAngle);
-              return (
-                <Line
-                  key={lap.id}
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke={colors.textSecondary}
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                />
-              );
-            })}
-
-            {/* Softly glowing orbiting dot */}
+            {/* Softly glowing orbiting dot (lap tick marks removed per spec) */}
             <Circle
               cx={dotX}
               cy={dotY}
@@ -107,27 +96,35 @@ export function GlassTimerOrb({
         ) : null}
       </Svg>
 
-      {/* Dead-Centered Crisp Tabular Numerals */}
+      {/* Dead-Centered Crisp Tabular Numerals (never shifts when seconds appear) */}
       <Text
         style={[
           styles.clockText,
           {
             color: colors.textPrimary,
-            fontSize:
-              mode === 'stopwatch'
-                ? size < 245
-                  ? 42
-                  : 48
-                : size < 245
-                ? 50
-                : 56,
+            fontSize: mainFontSize,
           },
         ]}
       >
         {mode === 'stopwatch'
           ? formatStopwatchClock(stopwatchElapsedMs)
-          : formatTimerClock(remainingSeconds)}
+          : countdown.hhmm}
       </Text>
+
+      {/* Small muted seconds below HH:MM while running and paused (absolute so main digits never shift) */}
+      {mode === 'timer' && showSeconds ? (
+        <Text
+          style={[
+            styles.secondsText,
+            {
+              color: colors.textSecondary,
+              top: center + mainFontSize * 0.54,
+            },
+          ]}
+        >
+          {countdown.seconds}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -144,5 +141,12 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_600SemiBold',
     fontVariant: ['tabular-nums'],
     letterSpacing: -1.5,
+  },
+  secondsText: {
+    position: 'absolute',
+    fontSize: 15,
+    fontFamily: 'Inter_500Medium',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 0.5,
   },
 });

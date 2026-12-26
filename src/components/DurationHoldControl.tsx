@@ -10,10 +10,11 @@ import * as Haptics from 'expo-haptics';
 import {
   DURATION_STEPS,
   HorizontalTickRuler,
-  INDICATOR_RED,
   TICK_SPACING,
 } from '@/components/HorizontalTickRuler';
-import { useTheme } from '@/theme/ThemeContext';
+
+const RULER_WIDTH = 276;
+const CENTER_X = RULER_WIDTH / 2 - 2; // Offset half of 4px tick slot so tick center hits exact center bar
 
 interface DurationHoldControlProps {
   selectedMinutes: number; // 0 = Stopwatch, 5..120 = Timer
@@ -23,8 +24,6 @@ interface DurationHoldControlProps {
   onCommitMinutes: (minutes: number) => void;
 }
 
-const REST_TICKS = [-4, -3, -2, -1, 0, 1, 2, 3, 4];
-
 export function DurationHoldControl({
   selectedMinutes,
   enabled,
@@ -32,22 +31,20 @@ export function DurationHoldControl({
   onPreviewMinutes,
   onCommitMinutes,
 }: DurationHoldControlProps) {
-  const { colors } = useTheme();
+  const initialIdx = Math.max(0, DURATION_STEPS.indexOf(selectedMinutes));
+  const [activeIndex, setActiveIndex] = useState(initialIdx);
 
-  const [isAdjusting, setIsAdjusting] = useState(false);
-  const [previewMinutes, setPreviewMinutes] = useState(selectedMinutes);
-  const [subOffsetPx, setSubOffsetPx] = useState(0);
+  const translateX = useRef(
+    new Animated.Value(CENTER_X - initialIdx * TICK_SPACING)
+  ).current;
 
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const adjustingRef = useRef(false);
-  const startIndexRef = useRef(0);
-  const lastIndexRef = useRef(0);
+  const isDraggingRef = useRef(false);
+  const startIndexRef = useRef(initialIdx);
+  const lastIndexRef = useRef(initialIdx);
 
-  // Keep fresh refs so PanResponder never reads stale props/closures
-  const currentIdx = Math.max(0, DURATION_STEPS.indexOf(selectedMinutes));
-  const currentIdxRef = useRef(currentIdx);
-  currentIdxRef.current = currentIdx;
+  // Fresh refs so PanResponder never reads stale props/closures
+  const currentIdxRef = useRef(initialIdx);
+  currentIdxRef.current = initialIdx;
 
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
@@ -61,185 +58,118 @@ export function DurationHoldControl({
   const onCommitRef = useRef(onCommitMinutes);
   onCommitRef.current = onCommitMinutes;
 
+  // Keep ruler synced when selectedMinutes changes externally (e.g. from Settings)
   useEffect(() => {
-    if (!adjustingRef.current) {
-      setPreviewMinutes(selectedMinutes);
-      lastIndexRef.current = currentIdx;
-    }
-  }, [selectedMinutes, currentIdx]);
-
-  const enterAdjust = () => {
-    if (!enabledRef.current || adjustingRef.current) return;
-    adjustingRef.current = true;
-    const idx = currentIdxRef.current;
-    startIndexRef.current = idx;
+    if (isDraggingRef.current) return;
+    const idx = Math.max(0, DURATION_STEPS.indexOf(selectedMinutes));
     lastIndexRef.current = idx;
-    const initialMin = DURATION_STEPS[idx];
-    setPreviewMinutes(initialMin);
-    setSubOffsetPx(0);
-    setIsAdjusting(true);
-    onAdjustingChangeRef.current(true);
-    onPreviewRef.current(initialMin);
-
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    }
-
-    fadeAnim.setValue(0);
-    Animated.timing(fadeAnim, {
-      toValue: 1,
-      duration: 180,
+    setActiveIndex(idx);
+    Animated.spring(translateX, {
+      toValue: CENTER_X - idx * TICK_SPACING,
       useNativeDriver: true,
+      tension: 260,
+      friction: 26,
     }).start();
-  };
+  }, [selectedMinutes, translateX]);
 
-  const exitAdjust = (commit: boolean) => {
-    if (holdTimerRef.current) {
-      clearTimeout(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-    if (!adjustingRef.current) return;
-    adjustingRef.current = false;
-    const committedMin = DURATION_STEPS[lastIndexRef.current];
-    setIsAdjusting(false);
-    setPreviewMinutes(committedMin);
+  const finishDrag = (commit: boolean) => {
+    if (!isDraggingRef.current) return;
+    isDraggingRef.current = false;
+
+    const snappedIdx = lastIndexRef.current;
+    const committedMin = DURATION_STEPS[snappedIdx];
+
+    Animated.spring(translateX, {
+      toValue: CENTER_X - snappedIdx * TICK_SPACING,
+      useNativeDriver: true,
+      tension: 300,
+      friction: 26,
+    }).start();
+
+    setActiveIndex(snappedIdx);
     onAdjustingChangeRef.current(false);
 
     if (commit) {
       onCommitRef.current(committedMin);
     }
-
-    Animated.timing(fadeAnim, {
-      toValue: 0,
-      duration: 150,
-      useNativeDriver: true,
-    }).start();
   };
 
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => enabledRef.current,
       onMoveShouldSetPanResponder: (_, g) =>
-        enabledRef.current && Math.abs(g.dx) > 4,
+        enabledRef.current && Math.abs(g.dx) > 2,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
         if (!enabledRef.current) return;
-        holdTimerRef.current = setTimeout(() => {
-          enterAdjust();
-        }, 280);
+        translateX.stopAnimation();
+        isDraggingRef.current = true;
+        const idx = lastIndexRef.current;
+        startIndexRef.current = idx;
+        onAdjustingChangeRef.current(true);
+        onPreviewRef.current(DURATION_STEPS[idx]);
       },
       onPanResponderMove: (_, gesture) => {
-        if (!enabledRef.current) return;
-        if (!adjustingRef.current && Math.abs(gesture.dx) > 6) {
-          if (holdTimerRef.current) {
-            clearTimeout(holdTimerRef.current);
-            holdTimerRef.current = null;
-          }
-          enterAdjust();
-        }
-        if (!adjustingRef.current) return;
-        const deltaFloat = -gesture.dx / TICK_SPACING;
-        const rawIdx = startIndexRef.current + deltaFloat;
-        const clampedIdx = Math.max(
+        if (!enabledRef.current || !isDraggingRef.current) return;
+
+        // Ticks follow finger 1:1 continuously
+        const minTx = CENTER_X - (DURATION_STEPS.length - 1) * TICK_SPACING;
+        const maxTx = CENTER_X;
+        const rawTx = CENTER_X - startIndexRef.current * TICK_SPACING + gesture.dx;
+        const clampedTx = Math.max(minTx, Math.min(maxTx, rawTx));
+        translateX.setValue(clampedTx);
+
+        const rawIdx = (CENTER_X - clampedTx) / TICK_SPACING;
+        const snappedIdx = Math.max(
           0,
-          Math.min(DURATION_STEPS.length - 1, rawIdx)
+          Math.min(DURATION_STEPS.length - 1, Math.round(rawIdx))
         );
-        const snappedIdx = Math.round(clampedIdx);
 
         if (snappedIdx !== lastIndexRef.current) {
           lastIndexRef.current = snappedIdx;
+          setActiveIndex(snappedIdx);
           const nextMin = DURATION_STEPS[snappedIdx];
-          setPreviewMinutes(nextMin);
           onPreviewRef.current(nextMin);
           if (Platform.OS !== 'web') {
             Haptics.selectionAsync().catch(() => {});
           }
         }
-        const rem = clampedIdx - snappedIdx;
-        setSubOffsetPx(-rem * (TICK_SPACING * 0.45));
       },
       onPanResponderRelease: () => {
-        exitAdjust(true);
+        finishDrag(true);
       },
       onPanResponderTerminate: () => {
-        exitAdjust(true);
+        finishDrag(true);
       },
     })
   ).current;
 
-  const displayMinutes = isAdjusting ? previewMinutes : selectedMinutes;
-
   return (
     <View
       {...panResponder.panHandlers}
-      accessibilityLabel="Adjust duration"
+      accessibilityLabel="Duration scroller"
       accessibilityHint="Drag horizontally to switch between stopwatch and timer durations"
+      accessibilityRole="adjustable"
       style={[
         styles.wrapper,
         Platform.OS === 'web'
-          ? ({ touchAction: 'none', userSelect: 'none' } as never)
+          ? ({ touchAction: 'none', userSelect: 'none', cursor: 'grab' } as never)
           : null,
       ]}
     >
-      {isAdjusting ? (
-        <Animated.View style={[styles.scrollerBox, { opacity: fadeAnim }]}>
-          <HorizontalTickRuler
-            currentMinutes={displayMinutes}
-            dragOffsetPx={subOffsetPx}
-            width={248}
-          />
-        </Animated.View>
-      ) : (
-        <View style={styles.restScale}>
-          {REST_TICKS.map((offset) => {
-            const isCenter = offset === 0;
-            const distance = Math.abs(offset);
-            const opacity = isCenter ? 1 : Math.max(0.12, 0.52 - distance * 0.1);
-            return (
-              <View
-                key={offset}
-                style={[
-                  isCenter ? styles.restCenterTick : styles.restSideTick,
-                  {
-                    height: isCenter ? 24 : distance % 2 === 0 ? 12 : 8,
-                    backgroundColor: isCenter ? INDICATOR_RED : colors.textSecondary,
-                    opacity,
-                  },
-                ]}
-              />
-            );
-          })}
-        </View>
-      )}
+      <HorizontalTickRuler
+        translateX={translateX}
+        activeIndex={activeIndex}
+        width={RULER_WIDTH}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrapper: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
-    minHeight: 48,
-    minWidth: 220,
-  },
-  restScale: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 11,
-    minHeight: 44,
-    paddingHorizontal: 16,
-  },
-  restCenterTick: {
-    width: 2.5,
-    borderRadius: 1.25,
-  },
-  restSideTick: {
-    width: 1.5,
-    borderRadius: 1,
-  },
-  scrollerBox: {
+    width: RULER_WIDTH,
+    height: 56,
     alignItems: 'center',
     justifyContent: 'center',
   },

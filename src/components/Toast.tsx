@@ -11,12 +11,12 @@ export function ToastBanner({ message }: ToastBannerProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(14)).current;
+  const translateY = useRef(new Animated.Value(10)).current;
 
   useEffect(() => {
     if (message) {
       opacity.setValue(0);
-      translateY.setValue(14);
+      translateY.setValue(10);
       Animated.parallel([
         Animated.timing(opacity, {
           toValue: 1,
@@ -33,7 +33,7 @@ export function ToastBanner({ message }: ToastBannerProps) {
     } else {
       Animated.timing(opacity, {
         toValue: 0,
-        duration: 160,
+        duration: 150,
         useNativeDriver: true,
       }).start();
     }
@@ -41,10 +41,13 @@ export function ToastBanner({ message }: ToastBannerProps) {
 
   if (!message) return null;
 
+  // Cleared cleanly above both the bottom action buttons (62px) and the horizontal scroller (56px)
+  const bottomOffset = Math.max(20, insets.bottom + 12) + 62 + 10 + 56 + 14;
+
   return (
     <View
       pointerEvents="none"
-      style={[styles.host, { bottom: Math.max(24, insets.bottom + 16) }]}
+      style={[styles.host, { bottom: bottomOffset }]}
     >
       <Animated.View
         accessibilityLiveRegion="polite"
@@ -75,9 +78,9 @@ const styles = StyleSheet.create({
     zIndex: 9999,
   },
   pill: {
-    maxWidth: 340,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
+    maxWidth: 320,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
     shadowColor: '#000',

@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState, AppStateStatus, View } from 'react-native';
+import { AppState, AppStateStatus } from 'react-native';
 import {
   clearAllData,
   createSubject,
@@ -62,7 +62,6 @@ interface AppContextValue {
   toastMessage: string | null;
   showToast: (message: string) => void;
   dismissGoalCelebration: () => void;
-  appRootRef: React.RefObject<React.ComponentRef<typeof View> | null>;
 
   // Timer controls
   setSessionMode: (mode: SessionType) => void;
@@ -141,7 +140,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const appRootRef = useRef<React.ComponentRef<typeof View> | null>(null);
 
   const showToast = useCallback((message: string) => {
     if (toastTimerRef.current) {
@@ -150,7 +148,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setToastMessage(message);
     toastTimerRef.current = setTimeout(() => {
       setToastMessage(null);
-    }, 2800);
+    }, 2000);
   }, []);
 
   useEffect(() => {
@@ -664,6 +662,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (current.status === 'idle') return;
     await cancelAllTimerNotifications();
 
+    if (current.sessionType === 'stopwatch') {
+      const totalElapsedMs =
+        current.status === 'running' && current.startedAtMs !== null
+          ? (current.elapsedBeforePauseMs ?? 0) + Math.max(0, Date.now() - current.startedAtMs)
+          : current.elapsedBeforePauseMs ?? 0;
+      const elapsedSeconds = Math.round(totalElapsedMs / 1000);
+      if (elapsedSeconds >= 10) {
+        const subj = current.subjectId
+          ? subjectsRef.current.find((s) => s.id === current.subjectId) ?? null
+          : null;
+        const now = Date.now();
+        const swSession: StudySession = {
+          id: current.sessionId,
+          subjectId: subj?.id ?? current.subjectId,
+          subjectNameSnapshot: subj?.name ?? null,
+          subjectColorSnapshot: subj?.color ?? null,
+          title: current.title?.trim() || null,
+          startTime: now - totalElapsedMs,
+          endTime: now,
+          durationSeconds: elapsedSeconds,
+          sessionType: 'focus',
+          status: 'completed',
+        };
+        const inserted = await insertSessionIfNotExists(swSession);
+        if (inserted) {
+          setSessions((prev) => [swSession, ...prev]);
+          showToast('Stopwatch stopped and saved');
+        }
+      } else {
+        showToast('Stopwatch stopped');
+      }
+
+      const idle = createIdleTimer(
+        'stopwatch',
+        current.subjectId,
+        settingsRef.current,
+        current.completedFocusCountInCycle
+      );
+      timerRef.current = idle;
+      setTimer(idle);
+      setRemainingSeconds(0);
+      setStopwatchElapsedMs(0);
+      await saveActiveTimerState(null);
+      return;
+    }
+
     const remainingMs =
       current.status === 'running' && current.endTimeMs !== null
         ? Math.max(0, current.endTimeMs - Date.now())
@@ -706,6 +750,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       settingsRef.current,
       current.completedFocusCountInCycle
     );
+    timerRef.current = idle;
     setTimer(idle);
     setRemainingSeconds(idle.totalDurationSeconds);
     setStopwatchElapsedMs(0);
@@ -957,7 +1002,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toastMessage,
       showToast,
       dismissGoalCelebration,
-      appRootRef,
       setSessionMode,
       selectSubject,
       setSessionTitle,
