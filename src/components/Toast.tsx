@@ -1,8 +1,8 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { useTheme } from '@/theme/ThemeContext';
-import { getContrastTextColor } from '@/theme/colors';
 
 export interface ToastAction {
   label: string;
@@ -17,13 +17,25 @@ interface ToastBannerProps {
 
 export function ToastBanner({ message, action, onActionDone }: ToastBannerProps) {
   const { colors } = useTheme();
-  const actionTextColor = getContrastTextColor(colors.accent);
+  const reduceMotion = useReduceMotion();
   const insets = useSafeAreaInsets();
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(10)).current;
+  const swipeX = useRef(new Animated.Value(0)).current;
+
+  const onDismissRef = useRef(onActionDone);
+  onDismissRef.current = onActionDone;
+  const reduceMotionRef = useRef(reduceMotion);
+  reduceMotionRef.current = reduceMotion;
 
   useEffect(() => {
+    swipeX.setValue(0);
     if (message) {
+      if (reduceMotion) {
+        opacity.setValue(1);
+        translateY.setValue(0);
+        return;
+      }
       opacity.setValue(0);
       translateY.setValue(10);
       Animated.parallel([
@@ -42,31 +54,70 @@ export function ToastBanner({ message, action, onActionDone }: ToastBannerProps)
     } else {
       Animated.timing(opacity, {
         toValue: 0,
-        duration: 150,
+        duration: reduceMotion ? 0 : 150,
         useNativeDriver: true,
       }).start();
     }
-  }, [message, opacity, translateY]);
+  }, [message, opacity, translateY, swipeX, reduceMotion]);
+
+  const swipePan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) => g.dx < -6 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, g) => {
+        if (g.dx < 0) {
+          swipeX.setValue(g.dx);
+        }
+      },
+      onPanResponderRelease: (_, g) => {
+        if (g.dx < -60 || g.vx < -0.5) {
+          Animated.parallel([
+            Animated.timing(swipeX, {
+              toValue: -280,
+              duration: reduceMotionRef.current ? 0 : 160,
+              useNativeDriver: true,
+            }),
+            Animated.timing(opacity, {
+              toValue: 0,
+              duration: reduceMotionRef.current ? 0 : 160,
+              useNativeDriver: true,
+            }),
+          ]).start(() => {
+            onDismissRef.current?.();
+          });
+        } else {
+          Animated.spring(swipeX, {
+            toValue: 0,
+            tension: 240,
+            friction: 22,
+            useNativeDriver: true,
+          }).start();
+        }
+      },
+    })
+  ).current;
 
   if (!message) return null;
 
-  // Positioned cleanly above bottom buttons (64px) + scroller (56px) + safe gap
-  const bottomOffset = Math.max(20, insets.bottom + 12) + 64 + 12 + 56 + 16;
+  // Positioned cleanly above controls, scroller, and page dots
+  const bottomOffset = Math.max(16, insets.bottom + 8) + 36 + 64 + 12 + 56 + 14;
 
   return (
     <View
-      pointerEvents={action ? 'box-none' : 'none'}
+      pointerEvents="box-none"
       style={[styles.host, { bottom: bottomOffset }]}
     >
       <Animated.View
+        {...swipePan.panHandlers}
         accessibilityLiveRegion="polite"
         style={[
           styles.pill,
           {
-            backgroundColor: colors.isDark ? 'rgba(30,34,42,0.94)' : 'rgba(20,25,31,0.92)',
+            backgroundColor: colors.isDark ? '#24282D' : 'rgba(20,25,31,0.92)',
             borderColor: colors.isDark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.18)',
             opacity,
-            transform: [{ translateY }],
+            transform: [{ translateY }, { translateX: swipeX }],
           },
         ]}
       >
@@ -89,7 +140,7 @@ export function ToastBanner({ message, action, onActionDone }: ToastBannerProps)
               },
             ]}
           >
-            <Text style={[styles.actionText, { color: actionTextColor }]}>
+            <Text style={[styles.actionText, { color: colors.accentText }]}>
               {action.label}
             </Text>
           </Pressable>
@@ -137,7 +188,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   actionText: {
-    color: '#FFFFFF',
     fontSize: 12,
     fontFamily: 'Inter_700Bold',
   },

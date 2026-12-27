@@ -7,7 +7,6 @@ export const DURATION_STEPS = [
   100, 105, 110, 115, 120,
 ];
 export const TICK_SPACING = 22;
-export const INDICATOR_RED = '#FF453A';
 export const TRACK_WIDTH = (DURATION_STEPS.length - 1) * TICK_SPACING + 4;
 
 interface HorizontalTickRulerProps {
@@ -17,8 +16,8 @@ interface HorizontalTickRulerProps {
 }
 
 /**
- * Horizontal tick ruler with natural per-tick distance fade so it sits
- * seamlessly over the soft mint-grey to blush gradient with zero box seam.
+ * Horizontal tick ruler with natural per-tick distance fade.
+ * Center needle matches the user's contrast-checked accent color.
  */
 export function HorizontalTickRuler({
   translateX,
@@ -45,7 +44,6 @@ export function HorizontalTickRuler({
             const isQuarter = m > 0 && m % 15 === 0;
             const isActive = idx === activeIndex;
             const dist = Math.abs(idx - activeIndex);
-            // Smooth edge falloff so ticks fade naturally into any gradient background
             const edgeFade = dist >= 6 ? 0.08 : Math.max(0.14, 1 - dist * 0.14);
             const tickHeight = isActive
               ? 22
@@ -82,9 +80,9 @@ export function HorizontalTickRuler({
         </Animated.View>
       </View>
 
-      {/* Single red vertical scale center marker */}
+      {/* Center needle matched to contrast-checked accent color */}
       <View
-        style={[styles.centerIndicator, { backgroundColor: INDICATOR_RED }]}
+        style={[styles.centerIndicator, { backgroundColor: colors.accentOnBg }]}
         pointerEvents="none"
       />
     </View>

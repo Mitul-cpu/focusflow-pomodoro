@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
+import * as Haptics from 'expo-haptics';
 import * as Sharing from 'expo-sharing';
 import { useRouter } from 'expo-router';
 import {
@@ -23,7 +24,6 @@ import {
   FileSpreadsheet,
   Minus,
   Palette,
-  Pencil,
   Plus,
   Tag,
   Target,
@@ -34,11 +34,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ColorPicker } from '@/components/ColorPicker';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { RollingNumber } from '@/components/RollingNumber';
 import { SubjectPickerModal } from '@/components/SubjectPickerModal';
+import { SwipeableTagRow } from '@/components/SwipeableTagRow';
 import { ToggleButton } from '@/components/ToggleButton';
 import { useApp } from '@/context/AppContext';
 import { buildSessionsCsv, exportDatabaseBackup, normalizeTagName } from '@/db/database';
-import { DEFAULT_SAVED_COLORS, getContrastTextColor } from '@/theme/colors';
+import { DEFAULT_SAVED_COLORS } from '@/theme/colors';
 import { useTheme } from '@/theme/ThemeContext';
 import { BackupPayload, Subject, ThemeMode, WeekStartDay } from '@/types';
 import {
@@ -75,6 +77,76 @@ const THEME_MODES: Array<{ key: ThemeMode; label: string }> = [
   { key: 'system', label: 'System' },
 ];
 
+function HoldRepeatButton({
+  disabled,
+  onStep,
+  accessibilityLabel,
+  children,
+  style,
+}: {
+  disabled: boolean;
+  onStep: () => void;
+  accessibilityLabel: string;
+  children: React.ReactNode;
+  style: object;
+}) {
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stepCountRef = useRef(0);
+  const onStepRef = useRef(onStep);
+  onStepRef.current = onStep;
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+
+  const stopRepeat = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    stepCountRef.current = 0;
+  };
+
+  useEffect(() => stopRepeat, []);
+
+  const fireStep = () => {
+    if (disabledRef.current) {
+      stopRepeat();
+      return;
+    }
+    onStepRef.current();
+    if (Platform.OS !== 'web') {
+      Haptics.selectionAsync().catch(() => {});
+    }
+    stepCountRef.current += 1;
+    const nextDelay =
+      stepCountRef.current === 1
+        ? 400
+        : stepCountRef.current < 5
+        ? 140
+        : stepCountRef.current < 10
+        ? 85
+        : 50;
+    timerRef.current = setTimeout(fireStep, nextDelay);
+  };
+
+  return (
+    <Pressable
+      disabled={disabled}
+      onPressIn={() => {
+        stopRepeat();
+        fireStep();
+      }}
+      onPressOut={stopRepeat}
+      accessibilityLabel={accessibilityLabel}
+      style={({ pressed }) => [
+        style,
+        { opacity: disabled ? 0.35 : pressed ? 0.72 : 1 },
+      ]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
 export default function SettingsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
@@ -94,8 +166,6 @@ export default function SettingsScreen() {
     showToast,
   } = useApp();
 
-  const accentTextColor = getContrastTextColor(colors.accent);
-
   const [section, setSection] = useState<SettingsSection>('menu');
   const [defaultSubjectModalOpen, setDefaultSubjectModalOpen] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
@@ -103,13 +173,25 @@ export default function SettingsScreen() {
   const [accentPickerOpen, setAccentPickerOpen] = useState(false);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
 
-  // Tag management state (only in Settings)
+  // Tag management state
   const [tagFormMode, setTagFormMode] = useState<'none' | 'create' | 'edit'>('none');
   const [editingTag, setEditingTag] = useState<Subject | null>(null);
   const [tagNameInput, setTagNameInput] = useState('');
   const [tagColorInput, setTagColorInput] = useState(DEFAULT_SAVED_COLORS[1]);
   const [tagError, setTagError] = useState<string | null>(null);
-  const [deleteTagTarget, setDeleteTagTarget] = useState<Subject | null>(null);
+
+  // Direction tracker for RollingNumber animation
+  const [stepDir, setStepDir] = useState<1 | -1>(1);
+
+  // Compute total focused seconds per tag for the Study tags list
+  const totalSecondsByTag = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of sessions) {
+      if (s.sessionType !== 'focus' || !s.subjectId) continue;
+      map.set(s.subjectId, (map.get(s.subjectId) ?? 0) + s.durationSeconds);
+    }
+    return map;
+  }, [sessions]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -299,39 +381,42 @@ export default function SettingsScreen() {
     >
       <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>{label}</Text>
       <View style={styles.stepper}>
-        <Pressable
+        <HoldRepeatButton
           disabled={!canDecrement}
-          onPress={onDecrement}
-          style={({ pressed }) => [
-            styles.stepBtn,
-            {
-              backgroundColor: colors.elevatedCard,
-              opacity: !canDecrement ? 0.35 : pressed ? 0.7 : 1,
-            },
-          ]}
+          onStep={() => {
+            setStepDir(-1);
+            onDecrement();
+          }}
+          accessibilityLabel={`Decrease ${label}`}
+          style={{ ...styles.stepBtn, backgroundColor: colors.elevatedCard }}
         >
           <Minus size={16} strokeWidth={2} color={colors.textPrimary} />
-        </Pressable>
-        <Text style={[styles.stepVal, { color: colors.textPrimary }]}>
-          {valueLabel}
-        </Text>
-        <Pressable
+        </HoldRepeatButton>
+
+        <View style={styles.stepValWrap}>
+          <RollingNumber
+            value={valueLabel}
+            direction={stepDir}
+            style={[styles.stepVal, { color: colors.textPrimary }]}
+          />
+        </View>
+
+        <HoldRepeatButton
           disabled={!canIncrement}
-          onPress={onIncrement}
-          style={({ pressed }) => [
-            styles.stepBtn,
-            {
-              backgroundColor: colors.elevatedCard,
-              opacity: !canIncrement ? 0.35 : pressed ? 0.7 : 1,
-            },
-          ]}
+          onStep={() => {
+            setStepDir(1);
+            onIncrement();
+          }}
+          accessibilityLabel={`Increase ${label}`}
+          style={{ ...styles.stepBtn, backgroundColor: colors.elevatedCard }}
         >
           <Plus size={16} strokeWidth={2} color={colors.textPrimary} />
-        </Pressable>
+        </HoldRepeatButton>
       </View>
     </View>
   );
 
+  // Whole row is tappable to switch toggle
   const ToggleRow = ({
     label,
     value,
@@ -345,13 +430,18 @@ export default function SettingsScreen() {
     disabled?: boolean;
     last?: boolean;
   }) => (
-    <View
-      style={[
+    <Pressable
+      disabled={disabled}
+      onPress={() => onValueChange(!value)}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value, disabled }}
+      style={({ pressed }) => [
         styles.row,
         !last && {
           borderBottomWidth: StyleSheet.hairlineWidth,
           borderBottomColor: colors.divider,
         },
+        { opacity: disabled ? 0.5 : pressed ? 0.78 : 1 },
       ]}
     >
       <Text
@@ -368,7 +458,7 @@ export default function SettingsScreen() {
         onValueChange={onValueChange}
         accessibilityLabel={label}
       />
-    </View>
+    </Pressable>
   );
 
   const MenuRow = ({
@@ -531,7 +621,7 @@ export default function SettingsScreen() {
                       style={[
                         styles.segmentText,
                         {
-                          color: active ? accentTextColor : colors.textSecondary,
+                          color: active ? colors.accentText : colors.textSecondary,
                           fontFamily: active
                             ? 'Inter_600SemiBold'
                             : 'Inter_500Medium',
@@ -707,11 +797,15 @@ export default function SettingsScreen() {
                   },
                 ]}
               >
-                <Plus size={18} strokeWidth={2} color={accentTextColor} />
-                <Text style={[styles.addTagBtnText, { color: accentTextColor }]}>
+                <Plus size={18} strokeWidth={2} color={colors.accentText} />
+                <Text style={[styles.addTagBtnText, { color: colors.accentText }]}>
                   Add new tag
                 </Text>
               </Pressable>
+
+              <Text style={[styles.swipeHint, { color: colors.textMuted }]}>
+                Tap a tag to edit · Swipe left to delete
+              </Text>
 
               <View style={[styles.card, cardSurface]}>
                 {subjects.length === 0 ? (
@@ -719,57 +813,24 @@ export default function SettingsScreen() {
                     No tags yet. Tap Add new tag to create one.
                   </Text>
                 ) : (
-                  subjects.map((subj, idx) => {
-                    const isLast = idx === subjects.length - 1;
-                    return (
-                      <View
-                        key={subj.id}
-                        style={[
-                          styles.row,
-                          !isLast && {
-                            borderBottomWidth: StyleSheet.hairlineWidth,
-                            borderBottomColor: colors.divider,
-                          },
-                        ]}
-                      >
-                        <View style={styles.tagNameWrap}>
-                          <View
-                            style={[
-                              styles.tagColorDot,
-                              { backgroundColor: subj.color },
-                            ]}
-                          />
-                          <Text
-                            style={[styles.rowLabel, { color: colors.textPrimary }]}
-                            numberOfLines={1}
-                          >
-                            {subj.name}
-                          </Text>
-                        </View>
-                        <View style={styles.tagActions}>
-                          <Pressable
-                            onPress={() => {
-                              setEditingTag(subj);
-                              setTagNameInput(subj.name);
-                              setTagColorInput(subj.color);
-                              setTagFormMode('edit');
-                            }}
-                            accessibilityLabel={`Edit ${subj.name}`}
-                            style={[styles.tagIconBtn, { backgroundColor: colors.elevatedCard }]}
-                          >
-                            <Pencil size={16} strokeWidth={1.8} color={colors.textSecondary} />
-                          </Pressable>
-                          <Pressable
-                            onPress={() => setDeleteTagTarget(subj)}
-                            accessibilityLabel={`Delete ${subj.name}`}
-                            style={[styles.tagIconBtn, { backgroundColor: colors.dangerSoft }]}
-                          >
-                            <Trash2 size={16} strokeWidth={1.8} color={colors.danger} />
-                          </Pressable>
-                        </View>
-                      </View>
-                    );
-                  })
+                  subjects.map((subj, idx) => (
+                    <SwipeableTagRow
+                      key={subj.id}
+                      subject={subj}
+                      totalSeconds={totalSecondsByTag.get(subj.id) ?? 0}
+                      isLast={idx === subjects.length - 1}
+                      onPressEdit={(target) => {
+                        setEditingTag(target);
+                        setTagNameInput(target.name);
+                        setTagColorInput(target.color);
+                        setTagError(null);
+                        setTagFormMode('edit');
+                      }}
+                      onSwipeDelete={(target) => {
+                        void removeSubject(target.id);
+                      }}
+                    />
+                  ))
                 )}
               </View>
             </>
@@ -865,7 +926,7 @@ export default function SettingsScreen() {
                   style={[
                     styles.saveTagBtnText,
                     {
-                      color: tagNameInput.trim() ? accentTextColor : colors.textMuted,
+                      color: tagNameInput.trim() ? colors.accentText : colors.textMuted,
                     },
                   ]}
                 >
@@ -944,7 +1005,7 @@ export default function SettingsScreen() {
                         style={[
                           styles.weekTabText,
                           {
-                            color: active ? accentTextColor : colors.textSecondary,
+                            color: active ? colors.accentText : colors.textSecondary,
                             fontFamily: active
                               ? 'Inter_600SemiBold'
                               : 'Inter_500Medium',
@@ -1049,21 +1110,6 @@ export default function SettingsScreen() {
           setTagColorInput(hex);
         }}
         onClose={() => setTagPickerOpen(false)}
-      />
-
-      <ConfirmModal
-        visible={deleteTagTarget !== null}
-        title="Delete tag"
-        message={`Delete "${deleteTagTarget?.name}"? Past session records will be preserved.`}
-        confirmLabel="Delete"
-        destructive
-        onCancel={() => setDeleteTagTarget(null)}
-        onConfirm={async () => {
-          if (deleteTagTarget) {
-            await removeSubject(deleteTagTarget.id);
-            setDeleteTagTarget(null);
-          }
-        }}
       />
 
       <ConfirmModal
@@ -1242,11 +1288,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  stepValWrap: {
+    minWidth: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   stepVal: {
     fontSize: 14,
     fontFamily: 'Inter_700Bold',
     fontVariant: ['tabular-nums'],
-    minWidth: 48,
     textAlign: 'center',
   },
   valueAction: {
@@ -1285,7 +1335,7 @@ const styles = StyleSheet.create({
     gap: 8,
     minHeight: 52,
     borderRadius: 26,
-    marginBottom: 16,
+    marginBottom: 10,
     shadowOpacity: 0.14,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 5 },
@@ -1295,34 +1345,17 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: 'Inter_600SemiBold',
   },
+  swipeHint: {
+    fontSize: 12,
+    fontFamily: 'Inter_500Medium',
+    textAlign: 'center',
+    marginBottom: 10,
+  },
   emptyTagsText: {
     fontSize: 14,
     fontFamily: 'Inter_400Regular',
     padding: 20,
     textAlign: 'center',
-  },
-  tagNameWrap: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginRight: 8,
-  },
-  tagColorDot: {
-    width: 11,
-    height: 11,
-    borderRadius: 5.5,
-  },
-  tagActions: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  tagIconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   tagInput: {
     minHeight: 48,

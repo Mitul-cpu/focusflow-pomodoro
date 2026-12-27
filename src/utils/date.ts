@@ -77,6 +77,19 @@ export function formatStopwatchClock(totalMs: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
 }
 
+export function formatStopwatchParts(totalMs: number): { hhmm: string; sscc: string } {
+  const clamped = Math.max(0, totalMs);
+  const totalSeconds = Math.floor(clamped / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  const centis = Math.floor((clamped % 1000) / 10);
+  return {
+    hhmm: `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
+    sscc: `${String(secs).padStart(2, '0')}.${String(centis).padStart(2, '0')}`,
+  };
+}
+
 export function formatDuration(totalSeconds: number): string {
   const secs = Math.max(0, Math.round(totalSeconds));
   const hours = Math.floor(secs / 3600);

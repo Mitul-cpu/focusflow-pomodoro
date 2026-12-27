@@ -5,6 +5,7 @@ import {
   ColorPalette,
   DARK_PALETTE,
   ensureAccessibleAccent,
+  getContrastTextColor,
   hexToRgba,
   LIGHT_PALETTE,
 } from '@/theme/colors';
@@ -42,18 +43,21 @@ export function ThemeProvider({
   const colors = useMemo<ColorPalette>(() => {
     const base = resolvedTheme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE;
     const effectiveAccent = accentColor || base.accent;
-    const accessible = ensureAccessibleAccent(effectiveAccent, base.gradientMid, 3.0);
+    // Check contrast against card surface so buttons, ticks, charts & needle pop clearly
+    const accessible = ensureAccessibleAccent(effectiveAccent, base.cardSolid, 3.2);
+    const accentText = getContrastTextColor(accessible);
     return {
       ...base,
-      accent: effectiveAccent,
+      accent: accessible,
       accentOnBg: accessible,
-      accentSoft: hexToRgba(effectiveAccent, resolvedTheme === 'dark' ? 0.18 : 0.13),
+      accentText,
+      accentSoft: hexToRgba(accessible, resolvedTheme === 'dark' ? 0.18 : 0.13),
     };
   }, [resolvedTheme, accentColor]);
 
   useEffect(() => {
-    SystemUI.setBackgroundColorAsync(colors.gradientMid).catch(() => {});
-  }, [colors.gradientMid]);
+    SystemUI.setBackgroundColorAsync(colors.background).catch(() => {});
+  }, [colors.background]);
 
   const value = useMemo(
     () => ({ colors, resolvedTheme, themeMode }),

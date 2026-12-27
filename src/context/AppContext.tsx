@@ -447,7 +447,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setStopwatchElapsedMs(elapsed);
       };
       tickStopwatch();
-      const swInterval = setInterval(tickStopwatch, 80);
+      const swInterval = setInterval(tickStopwatch, 45);
       return () => clearInterval(swInterval);
     }
 

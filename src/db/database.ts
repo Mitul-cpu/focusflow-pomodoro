@@ -15,6 +15,7 @@ const DB_NAME = 'focusflow.db';
 export const DEFAULT_SETTINGS: AppSettings = {
   themeMode: 'dark',
   accentColor: '#5B5BD6',
+  chartType: 'bar',
   focusDurationMinutes: 25,
   shortBreakMinutes: 5,
   longBreakMinutes: 15,

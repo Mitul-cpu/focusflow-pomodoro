@@ -13,7 +13,9 @@ export type ThemeMode = 'dark' | 'light' | 'system';
 
 export type WeekStartDay = 'monday' | 'sunday';
 
-export type Timeframe = 'day' | 'week' | 'month' | 'year';
+export type Timeframe = 'day' | 'week' | 'month' | 'year' | 'custom';
+
+export type ChartType = 'bar' | 'line' | 'heatmap';
 
 export interface Subject {
   id: string;
@@ -44,6 +46,7 @@ export interface DailyGoal {
 export interface AppSettings {
   themeMode: ThemeMode;
   accentColor: string;
+  chartType: ChartType;
   focusDurationMinutes: number;
   shortBreakMinutes: number;
   longBreakMinutes: number;

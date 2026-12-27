@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   FlatList,
+  LayoutChangeEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,12 +16,13 @@ import { ArrowLeft, Clock, Search, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusBarChart } from '@/components/AnalyticsCharts';
 import { CircularProgress } from '@/components/CircularProgress';
+import { DateRangeModal } from '@/components/DateRangeModal';
 import { GlassSheet } from '@/components/GlassSheet';
 import { SessionDetailModal } from '@/components/SessionDetailModal';
 import { useApp } from '@/context/AppContext';
-import { getContrastTextColor } from '@/theme/colors';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { useTheme } from '@/theme/ThemeContext';
-import { StudySession, SubjectStat, Timeframe } from '@/types';
+import { ChartBucket, ChartType, StudySession, SubjectStat, Timeframe } from '@/types';
 import {
   computeMonthlyAnalytics,
   computeSubjectStats,
@@ -34,6 +37,7 @@ import {
   formatDuration,
   formatHoursDecimal,
   formatTimeOfDay,
+  getLocalDateKey,
   getStartOfLocalDay,
 } from '@/utils/date';
 
@@ -42,6 +46,13 @@ const TIMEFRAMES: Array<{ key: Timeframe; label: string }> = [
   { key: 'week', label: 'Week' },
   { key: 'month', label: 'Month' },
   { key: 'year', label: 'Year' },
+  { key: 'custom', label: 'Custom' },
+];
+
+const CHART_TYPES: Array<{ key: ChartType; label: string }> = [
+  { key: 'bar', label: 'Bar' },
+  { key: 'line', label: 'Line' },
+  { key: 'heatmap', label: 'Heatmap' },
 ];
 
 type DateFilter = 'all' | 'today' | '7d' | '30d';
@@ -56,13 +67,25 @@ const DATE_FILTERS: Array<{ key: DateFilter; label: string }> = [
 export default function AnalyticsAndHistoryScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const accentTextColor = getContrastTextColor(colors.accent);
+  const reduceMotion = useReduceMotion();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { sessions, subjects, settings, todayGoal, removeSession } = useApp();
+  const { sessions, subjects, settings, todayGoal, removeSession, updateAppSettings } =
+    useApp();
 
   const [sectionTab, setSectionTab] = useState<'analytics' | 'history'>('analytics');
+  const [tabBarWidth, setTabBarWidth] = useState(width - 40);
+  const tabIndicatorX = useRef(new Animated.Value(0)).current;
+
   const [timeframe, setTimeframe] = useState<Timeframe>('week');
+  const [customModalOpen, setCustomModalOpen] = useState(false);
+  const [customRange, setCustomRange] = useState<{ startMs: number; endMs: number }>(() => {
+    const todayStart = getStartOfLocalDay(Date.now());
+    return {
+      startMs: getStartOfLocalDay(addDays(todayStart, -6)),
+      endMs: todayStart + 86399999,
+    };
+  });
   const [selectedSubjectStat, setSelectedSubjectStat] = useState<SubjectStat | null>(null);
 
   // History state
@@ -70,6 +93,22 @@ export default function AnalyticsAndHistoryScreen() {
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [activeSession, setActiveSession] = useState<StudySession | null>(null);
+
+  const chartType: ChartType = settings.chartType ?? 'bar';
+
+  useEffect(() => {
+    const targetX = sectionTab === 'analytics' ? 0 : tabBarWidth / 2;
+    if (reduceMotion) {
+      tabIndicatorX.setValue(targetX);
+      return;
+    }
+    Animated.spring(tabIndicatorX, {
+      toValue: targetX,
+      tension: 260,
+      friction: 24,
+      useNativeDriver: true,
+    }).start();
+  }, [sectionTab, tabBarWidth, tabIndicatorX, reduceMotion]);
 
   const today = useMemo(() => computeTodayOverview(sessions), [sessions]);
   const weekly = useMemo(
@@ -79,10 +118,50 @@ export default function AnalyticsAndHistoryScreen() {
   const monthly = useMemo(() => computeMonthlyAnalytics(sessions), [sessions]);
   const yearly = useMemo(() => computeYearlyAnalytics(sessions), [sessions]);
 
-  const timeframeSessions = useMemo(
-    () => filterSessionsByTimeframe(sessions, timeframe, settings.weekStartDay),
-    [sessions, timeframe, settings.weekStartDay]
-  );
+  const customAnalytics = useMemo(() => {
+    const startDay = getStartOfLocalDay(customRange.startMs);
+    const endDay = getStartOfLocalDay(customRange.endMs);
+    const dayCount = Math.max(1, Math.min(90, Math.round((endDay - startDay) / 86400000) + 1));
+    const buckets: ChartBucket[] = [];
+    let totalFocusSeconds = 0;
+    let totalSessions = 0;
+
+    for (let i = 0; i < dayCount; i++) {
+      const ds = getStartOfLocalDay(addDays(startDay, i));
+      const de = ds + 86399999;
+      const dayFocus = sessions.filter(
+        (s) => s.sessionType === 'focus' && s.startTime >= ds && s.startTime <= de
+      );
+      const sec = dayFocus.reduce((acc, s) => acc + s.durationSeconds, 0);
+      totalFocusSeconds += sec;
+      totalSessions += dayFocus.length;
+      const d = new Date(ds);
+      const showLbl =
+        dayCount <= 10 || i === 0 || i === dayCount - 1 || i % Math.ceil(dayCount / 6) === 0;
+      buckets.push({
+        label: showLbl ? `${d.getMonth() + 1}/${d.getDate()}` : '',
+        dateKey: getLocalDateKey(ds),
+        focusSeconds: sec,
+        sessionsCount: dayFocus.length,
+      });
+    }
+
+    return {
+      buckets,
+      totalFocusSeconds,
+      totalSessions,
+      dailyAverageSeconds: Math.round(totalFocusSeconds / dayCount),
+    };
+  }, [sessions, customRange]);
+
+  const timeframeSessions = useMemo(() => {
+    if (timeframe === 'custom') {
+      return sessions.filter(
+        (s) => s.startTime >= customRange.startMs && s.startTime <= customRange.endMs
+      );
+    }
+    return filterSessionsByTimeframe(sessions, timeframe, settings.weekStartDay);
+  }, [sessions, timeframe, customRange, settings.weekStartDay]);
 
   const subjectStats = useMemo(
     () => computeSubjectStats(timeframeSessions, subjects),
@@ -156,6 +235,38 @@ export default function AnalyticsAndHistoryScreen() {
     shadowColor: colors.shadowColor,
   };
 
+  const renderChartSwitcher = () => (
+    <View style={styles.chartTypeRow}>
+      {CHART_TYPES.map((ct) => {
+        const active = chartType === ct.key;
+        return (
+          <Pressable
+            key={ct.key}
+            onPress={() => void updateAppSettings({ chartType: ct.key })}
+            style={[
+              styles.chartTypeBtn,
+              {
+                backgroundColor: active ? colors.accentSoft : 'transparent',
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.chartTypeText,
+                {
+                  color: active ? colors.accentOnBg : colors.textSecondary,
+                  fontFamily: active ? 'Inter_700Bold' : 'Inter_500Medium',
+                },
+              ]}
+            >
+              {ct.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
   const renderHistoryItem = ({ item }: { item: StudySession }) => {
     const isCompleted = item.status === 'completed';
     const statusColor = isCompleted ? colors.success : colors.warning;
@@ -174,7 +285,7 @@ export default function AnalyticsAndHistoryScreen() {
         ? item.subjectNameSnapshot ?? 'Untagged'
         : typeLabel);
 
-    const tagColor = item.subjectColorSnapshot ?? colors.accent;
+    const tagColor = item.subjectColorSnapshot ?? colors.accentOnBg;
 
     return (
       <Pressable
@@ -246,25 +357,27 @@ export default function AnalyticsAndHistoryScreen() {
         </Text>
       </View>
 
-      {/* Merged Analytics / History Pill Switcher */}
-      <View style={[styles.topSegment, cardSurface]}>
+      {/* Modern text tabs with animated sliding underline indicator */}
+      <View
+        style={[styles.textTabsWrap, { borderBottomColor: colors.divider }]}
+        onLayout={(e: LayoutChangeEvent) => setTabBarWidth(e.nativeEvent.layout.width)}
+      >
         {(['analytics', 'history'] as const).map((tab) => {
           const active = sectionTab === tab;
           return (
             <Pressable
               key={tab}
               onPress={() => setSectionTab(tab)}
-              style={[
-                styles.segmentBtn,
-                active && { backgroundColor: colors.accent },
-              ]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              style={styles.textTabBtn}
             >
               <Text
                 style={[
-                  styles.segmentText,
+                  styles.textTabLabel,
                   {
-                    color: active ? accentTextColor : colors.textSecondary,
-                    fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
+                    color: active ? colors.textPrimary : colors.textSecondary,
+                    fontFamily: active ? 'Inter_700Bold' : 'Inter_500Medium',
                   },
                 ]}
               >
@@ -273,6 +386,17 @@ export default function AnalyticsAndHistoryScreen() {
             </Pressable>
           );
         })}
+        <Animated.View
+          style={[
+            styles.tabUnderline,
+            {
+              width: Math.max(40, tabBarWidth / 2 - 24),
+              left: 12,
+              backgroundColor: colors.accentOnBg,
+              transform: [{ translateX: tabIndicatorX }],
+            },
+          ]}
+        />
       </View>
 
       {sectionTab === 'analytics' ? (
@@ -283,24 +407,38 @@ export default function AnalyticsAndHistoryScreen() {
           ]}
           showsVerticalScrollIndicator={false}
         >
-          {/* Timeframe Switcher */}
-          <View style={[styles.timeframeBar, cardSurface]}>
+          {/* Timeframe Switcher (includes Custom) */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.timeframeRow}
+          >
             {TIMEFRAMES.map((tf) => {
               const active = timeframe === tf.key;
               return (
                 <Pressable
                   key={tf.key}
-                  onPress={() => setTimeframe(tf.key)}
+                  onPress={() => {
+                    if (tf.key === 'custom') {
+                      setTimeframe('custom');
+                      setCustomModalOpen(true);
+                    } else {
+                      setTimeframe(tf.key);
+                    }
+                  }}
                   style={[
-                    styles.tfBtn,
-                    active && { backgroundColor: colors.elevatedCard },
+                    styles.tfPill,
+                    {
+                      backgroundColor: active ? colors.accent : colors.card,
+                      borderColor: active ? colors.accent : colors.glassBorder,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.tfText,
                       {
-                        color: active ? colors.accentOnBg : colors.textSecondary,
+                        color: active ? colors.accentText : colors.textSecondary,
                         fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
                       },
                     ]}
@@ -310,7 +448,7 @@ export default function AnalyticsAndHistoryScreen() {
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
 
           {timeframe === 'day' ? (
             <View style={styles.section}>
@@ -444,11 +582,18 @@ export default function AnalyticsAndHistoryScreen() {
 
           {timeframe === 'week' ? (
             <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-                Weekly focus
-              </Text>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+                  Weekly focus
+                </Text>
+                {renderChartSwitcher()}
+              </View>
               <View style={[styles.card, cardSurface]}>
-                <FocusBarChart buckets={weekly.buckets} width={chartWidth} />
+                <FocusBarChart
+                  buckets={weekly.buckets}
+                  chartType={chartType}
+                  width={chartWidth}
+                />
                 <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
                   <View style={styles.summaryCol}>
                     <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
@@ -483,11 +628,18 @@ export default function AnalyticsAndHistoryScreen() {
 
           {timeframe === 'month' ? (
             <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-                Monthly focus
-              </Text>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+                  Monthly focus
+                </Text>
+                {renderChartSwitcher()}
+              </View>
               <View style={[styles.card, cardSurface]}>
-                <FocusBarChart buckets={monthly.buckets} width={chartWidth} />
+                <FocusBarChart
+                  buckets={monthly.buckets}
+                  chartType={chartType}
+                  width={chartWidth}
+                />
                 <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
                   <View style={styles.summaryCol}>
                     <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
@@ -520,11 +672,18 @@ export default function AnalyticsAndHistoryScreen() {
 
           {timeframe === 'year' ? (
             <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-                Yearly focus
-              </Text>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+                  Yearly focus
+                </Text>
+                {renderChartSwitcher()}
+              </View>
               <View style={[styles.card, cardSurface]}>
-                <FocusBarChart buckets={yearly.buckets} width={chartWidth} />
+                <FocusBarChart
+                  buckets={yearly.buckets}
+                  chartType={chartType}
+                  width={chartWidth}
+                />
                 <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
                   <View style={styles.summaryCol}>
                     <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
@@ -555,6 +714,54 @@ export default function AnalyticsAndHistoryScreen() {
             </View>
           ) : null}
 
+          {timeframe === 'custom' ? (
+            <View style={styles.section}>
+              <View style={styles.sectionHeaderRow}>
+                <Pressable onPress={() => setCustomModalOpen(true)}>
+                  <Text style={[styles.sectionTitle, { color: colors.accentOnBg, marginBottom: 0 }]}>
+                    {formatDateLabel(customRange.startMs)} – {formatDateLabel(customRange.endMs)}
+                  </Text>
+                </Pressable>
+                {renderChartSwitcher()}
+              </View>
+              <View style={[styles.card, cardSurface]}>
+                <FocusBarChart
+                  buckets={customAnalytics.buckets}
+                  chartType={chartType}
+                  width={chartWidth}
+                />
+                <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
+                  <View style={styles.summaryCol}>
+                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                      {formatHoursDecimal(customAnalytics.totalFocusSeconds)}
+                    </Text>
+                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                      Total range
+                    </Text>
+                  </View>
+                  <View style={styles.summaryCol}>
+                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                      {customAnalytics.totalSessions}
+                    </Text>
+                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                      Sessions
+                    </Text>
+                  </View>
+                  <View style={styles.summaryCol}>
+                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                      {customAnalytics.dailyAverageSeconds > 0
+                        ? formatDuration(customAnalytics.dailyAverageSeconds)
+                        : '0m'}
+                    </Text>
+                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                      Daily average
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+          ) : null}
+
           {/* Tag Breakdown with real tag colors */}
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
@@ -572,7 +779,7 @@ export default function AnalyticsAndHistoryScreen() {
                       (a) => a.name === st.name && a.subjectId === st.subjectId
                     );
                     const isLast = idx === studiedSubjects.length - 1;
-                    const barColor = st.color || colors.accent;
+                    const barColor = st.color || colors.accentOnBg;
                     return (
                       <Pressable
                         key={`${st.subjectId ?? st.name}`}
@@ -668,7 +875,7 @@ export default function AnalyticsAndHistoryScreen() {
                     style={[
                       styles.filterTabText,
                       {
-                        color: active ? accentTextColor : colors.textSecondary,
+                        color: active ? colors.accentText : colors.textSecondary,
                         fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
                       },
                     ]}
@@ -704,7 +911,7 @@ export default function AnalyticsAndHistoryScreen() {
                 style={[
                   styles.filterTabText,
                   {
-                    color: subjectFilter === 'all' ? accentTextColor : colors.textSecondary,
+                    color: subjectFilter === 'all' ? colors.accentText : colors.textSecondary,
                     fontFamily:
                       subjectFilter === 'all' ? 'Inter_600SemiBold' : 'Inter_500Medium',
                   },
@@ -731,14 +938,14 @@ export default function AnalyticsAndHistoryScreen() {
                   <View
                     style={[
                       styles.chipDot,
-                      { backgroundColor: active ? accentTextColor : subj.color },
+                      { backgroundColor: active ? colors.accentText : subj.color },
                     ]}
                   />
                   <Text
                     style={[
                       styles.filterTabText,
                       {
-                        color: active ? accentTextColor : colors.textSecondary,
+                        color: active ? colors.accentText : colors.textSecondary,
                         fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
                       },
                     ]}
@@ -785,7 +992,7 @@ export default function AnalyticsAndHistoryScreen() {
                     }}
                     style={[styles.clearFiltersBtn, { backgroundColor: colors.accent }]}
                   >
-                    <Text style={[styles.clearFiltersText, { color: accentTextColor }]}>
+                    <Text style={[styles.clearFiltersText, { color: colors.accentText }]}>
                       Clear filters
                     </Text>
                   </Pressable>
@@ -795,6 +1002,14 @@ export default function AnalyticsAndHistoryScreen() {
           />
         </View>
       )}
+
+      <DateRangeModal
+        visible={customModalOpen}
+        startMs={customRange.startMs}
+        endMs={customRange.endMs}
+        onApply={(s, e) => setCustomRange({ startMs: s, endMs: e })}
+        onClose={() => setCustomModalOpen(false)}
+      />
 
       {/* Glass Subject Analytics Sheet */}
       <GlassSheet
@@ -810,7 +1025,7 @@ export default function AnalyticsAndHistoryScreen() {
               <View
                 style={[
                   styles.modalTagDot,
-                  { backgroundColor: selectedSubjectStat.color || colors.accent },
+                  { backgroundColor: selectedSubjectStat.color || colors.accentOnBg },
                 ]}
               />
               <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
@@ -888,7 +1103,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 20,
-    paddingBottom: 16,
+    paddingBottom: 10,
   },
   backBtn: {
     width: 48,
@@ -907,46 +1122,41 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_700Bold',
     letterSpacing: -0.5,
   },
-  topSegment: {
+  textTabsWrap: {
     flexDirection: 'row',
     marginHorizontal: 20,
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 4,
+    borderBottomWidth: 1,
     marginBottom: 16,
-    shadowOpacity: 0.07,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 3,
+    position: 'relative',
   },
-  segmentBtn: {
+  textTabBtn: {
     flex: 1,
     minHeight: 48,
-    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  segmentText: {
-    fontSize: 14,
+  textTabLabel: {
+    fontSize: 15,
+  },
+  tabUnderline: {
+    position: 'absolute',
+    bottom: -1,
+    height: 2.5,
+    borderRadius: 1.25,
   },
   scrollContent: {
     paddingHorizontal: 20,
   },
-  timeframeBar: {
+  timeframeRow: {
     flexDirection: 'row',
+    gap: 8,
+    paddingBottom: 18,
+  },
+  tfPill: {
+    minHeight: 40,
+    paddingHorizontal: 15,
     borderRadius: 20,
     borderWidth: 1,
-    padding: 4,
-    marginBottom: 20,
-    shadowOpacity: 0.06,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
-  },
-  tfBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -956,10 +1166,31 @@ const styles = StyleSheet.create({
   section: {
     marginBottom: 22,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+    gap: 8,
+  },
   sectionTitle: {
     fontSize: 16,
     fontFamily: 'Inter_600SemiBold',
     marginBottom: 12,
+  },
+  chartTypeRow: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  chartTypeBtn: {
+    minHeight: 32,
+    paddingHorizontal: 10,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chartTypeText: {
+    fontSize: 12,
   },
   grid: {
     flexDirection: 'row',
@@ -971,10 +1202,10 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     borderRadius: 20,
     borderWidth: 1,
-    padding: 16,
+    padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     shadowOpacity: 0.07,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 6 },

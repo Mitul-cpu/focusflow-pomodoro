@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
 import { useTheme } from '@/theme/ThemeContext';
 import { StopwatchLap } from '@/types';
-import { formatCountdownParts, formatStopwatchClock } from '@/utils/date';
+import { formatCountdownParts, formatStopwatchParts } from '@/utils/date';
 
 interface GlassTimerOrbProps {
   size: number;
@@ -28,7 +28,7 @@ export function GlassTimerOrb({
   const isDark = resolvedTheme === 'dark';
 
   const strokeWidth = mode === 'stopwatch' ? 3 : 4;
-  const padding = 12; // Room for orbiting dot glow
+  const padding = 12;
   const svgSize = size + padding * 2;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -36,33 +36,24 @@ export function GlassTimerOrb({
 
   const clampedProgress = Math.max(0, Math.min(1, progress));
   const strokeDashoffset = circumference * (1 - clampedProgress);
-
-  // Contrast-checked accent (>= 3:1 against background) so ticks & dot are always sharp
   const accessibleAccent = colors.accentOnBg;
 
-  // Stopwatch orbiting dot angle (clockwise, 1 revolution per 60 seconds, starting at 12 o'clock)
+  // Stopwatch orbiting dot angle (1 rev per 60s)
   const orbitFraction = (stopwatchElapsedMs % 60000) / 60000;
   const orbitAngle = orbitFraction * 2 * Math.PI - Math.PI / 2;
   const dotX = center + radius * Math.cos(orbitAngle);
   const dotY = center + radius * Math.sin(orbitAngle);
 
-  // Lap tick geometry strictly INSIDE the ring border (2.5dp wide, 10dp long, rounded ends)
+  // Lap ticks strictly INSIDE the ring border: 2.5dp wide, 10dp long, rounded ends
   const tickOuterR = radius - strokeWidth / 2 - 4;
   const tickInnerR = tickOuterR - 10;
 
   const countdown = formatCountdownParts(remainingSeconds);
-  const mainFontSize =
-    mode === 'stopwatch'
-      ? size < 210
-        ? 34
-        : size < 245
-        ? 40
-        : 46
-      : size < 210
-      ? 40
-      : size < 245
-      ? 48
-      : 56;
+  const swParts = formatStopwatchParts(stopwatchElapsedMs);
+
+  const mainFontSize = size < 210 ? 40 : size < 245 ? 48 : 56;
+  const mainText = mode === 'stopwatch' ? swParts.hhmm : countdown.hhmm;
+  const subText = mode === 'stopwatch' ? swParts.sscc : showSeconds ? countdown.seconds : null;
 
   return (
     <View
@@ -76,13 +67,12 @@ export function GlassTimerOrb({
       ]}
     >
       <Svg width={svgSize} height={svgSize} style={styles.svgRing}>
-        {/* Soft translucent dial backing matching the airy glass language */}
         <Circle
           cx={center}
           cy={center}
           r={radius}
-          fill={isDark ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.52)'}
-          stroke={isDark ? 'rgba(255,255,255,0.14)' : 'rgba(20,25,31,0.10)'}
+          fill={isDark ? 'rgba(255,255,255,0.03)' : 'rgba(255,255,255,0.52)'}
+          stroke={isDark ? 'rgba(255,255,255,0.13)' : 'rgba(20,25,31,0.10)'}
           strokeWidth={strokeWidth}
         />
 
@@ -104,7 +94,6 @@ export function GlassTimerOrb({
 
         {mode === 'stopwatch' ? (
           <>
-            {/* Lap ticks strictly INSIDE the ring border: accent color, 2.5dp wide, 10dp long, rounded ends */}
             {laps.map((lap) => {
               const lapFrac = (lap.elapsedMs % 60000) / 60000;
               const lapAngle = lapFrac * 2 * Math.PI - Math.PI / 2;
@@ -126,14 +115,13 @@ export function GlassTimerOrb({
               );
             })}
 
-            {/* Orbiting indicator dot */}
             <Circle cx={dotX} cy={dotY} r={10} fill={accessibleAccent} opacity={0.22} />
             <Circle cx={dotX} cy={dotY} r={4.5} fill={accessibleAccent} />
           </>
         ) : null}
       </Svg>
 
-      {/* Dead-Centered Crisp Tabular Numerals */}
+      {/* Main HH:MM digits dead-center (never shifts) */}
       <Text
         style={[
           styles.clockText,
@@ -143,23 +131,21 @@ export function GlassTimerOrb({
           },
         ]}
       >
-        {mode === 'stopwatch'
-          ? formatStopwatchClock(stopwatchElapsedMs)
-          : countdown.hhmm}
+        {mainText}
       </Text>
 
-      {/* Small muted seconds below HH:MM while running and paused (absolute so main digits never shift) */}
-      {mode === 'timer' && showSeconds ? (
+      {/* Secondary SS (countdown) or SS.cc (stopwatch) overlaid below */}
+      {subText !== null ? (
         <Text
           style={[
-            styles.secondsText,
+            styles.subClockText,
             {
               color: colors.textSecondary,
               top: center + mainFontSize * 0.56,
             },
           ]}
         >
-          {countdown.seconds}
+          {subText}
         </Text>
       ) : null}
     </View>
@@ -170,7 +156,7 @@ const styles = StyleSheet.create({
   outerWrap: {
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOpacity: 0.10,
+    shadowOpacity: 0.12,
     shadowRadius: 24,
     shadowOffset: { width: 0, height: 10 },
   },
@@ -182,9 +168,9 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     letterSpacing: -1.5,
   },
-  secondsText: {
+  subClockText: {
     position: 'absolute',
-    fontSize: 15,
+    fontSize: 16,
     fontFamily: 'Inter_500Medium',
     fontVariant: ['tabular-nums'],
     letterSpacing: 0.6,

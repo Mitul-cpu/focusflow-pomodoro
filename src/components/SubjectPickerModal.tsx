@@ -4,6 +4,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -16,24 +17,33 @@ interface SubjectPickerModalProps {
   visible: boolean;
   selectedSubjectId: string | null;
   onSelect: (subjectId: string | null) => void;
+  titleValue?: string;
+  onChangeTitle?: (title: string) => void;
+  showTitleInput?: boolean;
   onClose: () => void;
 }
 
 /**
- * Tag sheet: NO title and NO X button.
- * Only a drag handle and scrollable tag list, with a check on the selected tag.
- * Tapping the already-selected tag clears selection.
+ * Label sheet:
+ * - No sheet title, no X button.
+ * - Drag handle at top.
+ * - Optional session title field on top (used on Timer screen).
+ * - Scrollable tag list below with a check mark on the selected tag.
+ * - Tapping the already-selected tag clears selection.
  */
 export function SubjectPickerModal({
   visible,
   selectedSubjectId,
   onSelect,
+  titleValue = '',
+  onChangeTitle,
+  showTitleInput = false,
   onClose,
 }: SubjectPickerModalProps) {
   const { colors } = useTheme();
   const { subjects } = useApp();
   const { height } = useWindowDimensions();
-  const maxListHeight = Math.min(Math.round(height * 0.44), 320);
+  const maxListHeight = Math.min(Math.round(height * 0.40), 300);
 
   return (
     <GlassSheet
@@ -41,13 +51,39 @@ export function SubjectPickerModal({
       onClose={onClose}
       variant="sheet"
       showHandle
-      maxHeight={maxListHeight + 56}
+      avoidKeyboard={showTitleInput}
+      maxHeight={maxListHeight + (showTitleInput ? 124 : 56)}
       contentStyle={styles.sheetContent}
     >
+      {showTitleInput && onChangeTitle ? (
+        <View style={styles.titleWrap}>
+          <TextInput
+            value={titleValue}
+            onChangeText={onChangeTitle}
+            placeholder="Session title"
+            placeholderTextColor={colors.textMuted}
+            maxLength={60}
+            returnKeyType="done"
+            accessibilityLabel="Session title"
+            style={[
+              styles.titleInput,
+              {
+                color: colors.textPrimary,
+                backgroundColor: colors.isDark
+                  ? 'rgba(255,255,255,0.06)'
+                  : 'rgba(20,25,31,0.05)',
+                borderColor: colors.border,
+              },
+            ]}
+          />
+        </View>
+      ) : null}
+
       <ScrollView
         style={{ maxHeight: maxListHeight }}
         showsVerticalScrollIndicator
         bounces={false}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.listContent}
       >
         {subjects.length === 0 ? (
@@ -113,7 +149,20 @@ export function SubjectPickerModal({
 
 const styles = StyleSheet.create({
   sheetContent: {
-    paddingBottom: 12,
+    paddingBottom: 14,
+  },
+  titleWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 2,
+    paddingBottom: 10,
+  },
+  titleInput: {
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 15,
+    fontFamily: 'Inter_500Medium',
   },
   listContent: {
     paddingHorizontal: 12,
