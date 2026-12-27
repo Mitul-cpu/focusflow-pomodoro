@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   LayoutChangeEvent,
-  Modal,
   PanResponder,
   Platform,
   Pressable,
@@ -15,6 +13,7 @@ import {
 } from 'react-native';
 import { ChevronDown, Plus, X } from 'lucide-react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { GlassSheet } from '@/components/GlassSheet';
 import { useApp } from '@/context/AppContext';
 import { DEFAULT_SAVED_COLORS, getContrastTextColor } from '@/theme/colors';
 import { useTheme } from '@/theme/ThemeContext';
@@ -291,44 +290,34 @@ export function ColorPicker({
   if (!visible) return null;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={[styles.overlay, { backgroundColor: ui.scrim }]}
-      >
+    <GlassSheet
+      visible={visible}
+      onClose={() => {
+        if (formatMenuOpen) {
+          setFormatMenuOpen(false);
+        } else {
+          onClose();
+        }
+      }}
+      variant="sheet"
+      showHandle
+      avoidKeyboard
+      maxWidth={Math.min(372, screenW - 24)}
+      contentStyle={styles.sheetCardContent}
+    >
+      {/* 1. Header */}
+      <View style={styles.header}>
+        <Text style={[styles.headerTitle, { color: ui.headerText }]}>
+          Color Picker
+        </Text>
         <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={() => {
-            if (formatMenuOpen) {
-              setFormatMenuOpen(false);
-            } else {
-              onClose();
-            }
-          }}
-        />
-
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: ui.card,
-              maxWidth: Math.min(360, screenW - 24),
-            },
-          ]}
+          onPress={onClose}
+          accessibilityLabel="Close color picker"
+          style={styles.closeBtn}
         >
-          {/* 1. Header */}
-          <View style={styles.header}>
-            <Text style={[styles.headerTitle, { color: ui.headerText }]}>
-              Color Picker
-            </Text>
-            <Pressable
-              onPress={onClose}
-              accessibilityLabel="Close color picker"
-              style={styles.closeBtn}
-            >
-              <X size={20} strokeWidth={1.6} color={ui.subText} />
-            </Pressable>
-          </View>
+          <X size={20} strokeWidth={1.6} color={ui.subText} />
+        </Pressable>
+      </View>
 
           {/* 2. True HSV 2D Color Area (measured width aligned with Hue slider) */}
           <View
@@ -613,13 +602,15 @@ export function ColorPicker({
               </Text>
             </Pressable>
           </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </GlassSheet>
   );
 }
 
 const styles = StyleSheet.create({
+  sheetCardContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+  },
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',

@@ -2,13 +2,15 @@ import React, { useEffect, useRef } from 'react';
 import {
   Animated,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { X } from 'lucide-react-native';
+import { BlurView } from 'expo-blur';
+import { BarChart3, Settings, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeContext';
 
@@ -23,80 +25,136 @@ export function GlassMenuModal({
   onClose,
   onNavigate,
 }: GlassMenuModalProps) {
-  const { colors } = useTheme();
+  const { colors, resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const drawerWidth = Math.max(200, Math.round(width * 0.52));
+  const drawerWidth = Math.max(228, Math.round(width * 0.58));
 
   const slideAnim = useRef(new Animated.Value(drawerWidth)).current;
+  const fadeAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (visible) {
       slideAnim.setValue(drawerWidth);
-      Animated.timing(slideAnim, {
-        toValue: 0,
-        duration: 220,
-        useNativeDriver: true,
-      }).start();
+      fadeAnim.setValue(0);
+      Animated.parallel([
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+        Animated.spring(slideAnim, {
+          toValue: 0,
+          tension: 210,
+          friction: 24,
+          useNativeDriver: true,
+        }),
+      ]).start();
     }
-  }, [visible, drawerWidth, slideAnim]);
+  }, [visible, drawerWidth, slideAnim, fadeAnim]);
+
+  const useBlur = Platform.OS !== 'android';
 
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="none"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
       <View style={styles.container}>
-        <Pressable style={styles.scrim} onPress={onClose} />
         <Animated.View
           style={[
-            styles.drawer,
+            StyleSheet.absoluteFill,
+            { backgroundColor: colors.scrim, opacity: fadeAnim },
+          ]}
+        />
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+
+        <Animated.View
+          style={[
+            styles.drawerOuter,
             {
               width: drawerWidth,
-              backgroundColor: colors.card,
-              paddingTop: insets.top + 12,
-              paddingBottom: insets.bottom + 24,
+              borderLeftColor: colors.glassBorder,
+              backgroundColor: useBlur ? colors.glassTint : colors.cardSolid,
               transform: [{ translateX: slideAnim }],
             },
           ]}
         >
-          <View style={styles.header}>
-            <Pressable
-              onPress={onClose}
-              accessibilityLabel="Close menu"
-              style={styles.closeBtn}
-            >
-              <X size={20} color={colors.textPrimary} />
-            </Pressable>
-          </View>
+          {useBlur ? (
+            <BlurView
+              intensity={36}
+              tint={isDark ? 'dark' : 'light'}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
 
-          <View style={styles.links}>
-            <Pressable
-              onPress={() => {
-                onClose();
-                onNavigate('/analytics');
-              }}
-              style={({ pressed }) => [
-                styles.linkRow,
-                { borderBottomColor: colors.border, opacity: pressed ? 0.65 : 1 },
-              ]}
-            >
-              <Text style={[styles.linkText, { color: colors.textPrimary }]}>
-                Analysis
-              </Text>
-            </Pressable>
+          <View
+            style={[
+              styles.drawerInner,
+              {
+                backgroundColor: useBlur ? colors.glassTint : colors.cardSolid,
+                paddingTop: insets.top + 12,
+                paddingBottom: insets.bottom + 24,
+              },
+            ]}
+          >
+            <View style={styles.header}>
+              <Pressable
+                onPress={onClose}
+                accessibilityLabel="Close menu"
+                style={({ pressed }) => [
+                  styles.closeBtn,
+                  {
+                    backgroundColor: colors.elevatedCard,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <X size={18} strokeWidth={1.9} color={colors.textPrimary} />
+              </Pressable>
+            </View>
 
-            <Pressable
-              onPress={() => {
-                onClose();
-                onNavigate('/settings');
-              }}
-              style={({ pressed }) => [
-                styles.linkRow,
-                { borderBottomWidth: 0, opacity: pressed ? 0.65 : 1 },
-              ]}
-            >
-              <Text style={[styles.linkText, { color: colors.textPrimary }]}>
-                Settings
-              </Text>
-            </Pressable>
+            <View style={styles.links}>
+              <Pressable
+                onPress={() => {
+                  onClose();
+                  onNavigate('/analytics');
+                }}
+                style={({ pressed }) => [
+                  styles.linkRow,
+                  { opacity: pressed ? 0.72 : 1 },
+                ]}
+              >
+                <View style={[styles.iconTile, { backgroundColor: colors.accentSoft }]}>
+                  <BarChart3 size={18} strokeWidth={1.9} color={colors.accentOnBg} />
+                </View>
+                <Text style={[styles.linkText, { color: colors.textPrimary }]}>
+                  Analysis
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  onClose();
+                  onNavigate('/settings');
+                }}
+                style={({ pressed }) => [
+                  styles.linkRow,
+                  { opacity: pressed ? 0.72 : 1 },
+                ]}
+              >
+                <View style={[styles.iconTile, { backgroundColor: colors.accentSoft }]}>
+                  <Settings size={18} strokeWidth={1.9} color={colors.accentOnBg} />
+                </View>
+                <Text style={[styles.linkText, { color: colors.textPrimary }]}>
+                  Settings
+                </Text>
+              </Pressable>
+            </View>
           </View>
         </Animated.View>
       </View>
@@ -110,42 +168,52 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
   },
-  scrim: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.48)',
-  },
-  drawer: {
+  drawerOuter: {
     height: '100%',
-    paddingHorizontal: 20,
+    borderLeftWidth: 1,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    shadowOffset: { width: -6, height: 0 },
+    elevation: 12,
+  },
+  drawerInner: {
+    flex: 1,
+    paddingHorizontal: 18,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    marginBottom: 16,
+    marginBottom: 20,
   },
   closeBtn: {
-    width: 44,
-    height: 44,
-    marginRight: -10,
+    width: 48,
+    height: 48,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
   links: {
-    gap: 2,
+    gap: 10,
   },
   linkRow: {
-    minHeight: 54,
+    minHeight: 56,
+    borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 12,
+  },
+  iconTile: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   linkText: {
     fontSize: 16,
-    fontFamily: 'Inter_500Medium',
+    fontFamily: 'Inter_600SemiBold',
   },
 });

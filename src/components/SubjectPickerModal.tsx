@@ -1,7 +1,5 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import {
-  Animated,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,7 +7,8 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { Check, X } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
+import { GlassSheet } from '@/components/GlassSheet';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/theme/ThemeContext';
 
@@ -20,6 +19,11 @@ interface SubjectPickerModalProps {
   onClose: () => void;
 }
 
+/**
+ * Tag sheet: NO title and NO X button.
+ * Only a drag handle and scrollable tag list, with a check on the selected tag.
+ * Tapping the already-selected tag clears selection.
+ */
 export function SubjectPickerModal({
   visible,
   selectedSubjectId,
@@ -29,222 +33,120 @@ export function SubjectPickerModal({
   const { colors } = useTheme();
   const { subjects } = useApp();
   const { height } = useWindowDimensions();
-  const maxDialogHeight = Math.min(Math.round(height * 0.42), 320);
-
-  const scaleAnim = useRef(new Animated.Value(0.92)).current;
-  const opacityAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (visible) {
-      scaleAnim.setValue(0.92);
-      opacityAnim.setValue(0);
-      Animated.parallel([
-        Animated.spring(scaleAnim, {
-          toValue: 1,
-          useNativeDriver: true,
-          tension: 240,
-          friction: 20,
-        }),
-        Animated.timing(opacityAnim, {
-          toValue: 1,
-          duration: 140,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [visible, scaleAnim, opacityAnim]);
+  const maxListHeight = Math.min(Math.round(height * 0.44), 320);
 
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Animated.View
-          style={[
-            styles.dialog,
-            {
-              maxHeight: maxDialogHeight,
-              backgroundColor: colors.card,
-              opacity: opacityAnim,
-              transform: [{ scale: scaleAnim }],
-            },
-          ]}
-        >
-          <Pressable
-            onPress={(e) => e.stopPropagation()}
-            style={styles.dialogInner}
-          >
-            {/* Fixed Title Header */}
-            <View style={[styles.header, { borderBottomColor: colors.border }]}>
-              <Text style={[styles.title, { color: colors.textPrimary }]}>
-                Select a tag
-              </Text>
+    <GlassSheet
+      visible={visible}
+      onClose={onClose}
+      variant="sheet"
+      showHandle
+      maxHeight={maxListHeight + 56}
+      contentStyle={styles.sheetContent}
+    >
+      <ScrollView
+        style={{ maxHeight: maxListHeight }}
+        showsVerticalScrollIndicator
+        bounces={false}
+        contentContainerStyle={styles.listContent}
+      >
+        {subjects.length === 0 ? (
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+            No tags yet. Add tags in Settings.
+          </Text>
+        ) : (
+          subjects.map((subj, idx) => {
+            const isSelected = subj.id === selectedSubjectId;
+            const isLast = idx === subjects.length - 1;
+            return (
               <Pressable
-                onPress={onClose}
-                accessibilityLabel="Close tag picker"
-                style={styles.closeBtn}
-              >
-                <X size={18} color={colors.textSecondary} />
-              </Pressable>
-            </View>
-
-            {/* Scrollable Tag List */}
-            <ScrollView
-              style={styles.list}
-              showsVerticalScrollIndicator
-              bounces={false}
-            >
-              {subjects.length === 0 ? (
-                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                  No tags available. Add tags in Settings.
-                </Text>
-              ) : (
-                subjects.map((subj, idx) => {
-                  const isSelected = subj.id === selectedSubjectId;
-                  const isLast = idx === subjects.length - 1;
-                  return (
-                    <Pressable
-                      key={subj.id}
-                      onPress={() => {
-                        onSelect(subj.id);
-                        onClose();
-                      }}
-                      style={({ pressed }) => [
-                        styles.row,
-                        !isLast && {
-                          borderBottomWidth: StyleSheet.hairlineWidth,
-                          borderBottomColor: colors.border,
-                        },
-                        { opacity: pressed ? 0.7 : 1 },
-                      ]}
-                    >
-                      <View style={styles.rowLeft}>
-                        <View
-                          style={[styles.colorDot, { backgroundColor: subj.color }]}
-                        />
-                        <Text
-                          style={[
-                            styles.rowText,
-                            {
-                              color: isSelected ? colors.accent : colors.textPrimary,
-                              fontFamily: isSelected
-                                ? 'Inter_600SemiBold'
-                                : 'Inter_500Medium',
-                            },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {subj.name}
-                        </Text>
-                      </View>
-                      {isSelected ? <Check size={16} color={colors.accent} /> : null}
-                    </Pressable>
-                  );
-                })
-              )}
-            </ScrollView>
-
-            {/* Fixed Clear Selection Footer */}
-            {selectedSubjectId ? (
-              <Pressable
+                key={subj.id}
                 onPress={() => {
-                  onSelect(null);
+                  onSelect(isSelected ? null : subj.id);
                   onClose();
                 }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected }}
+                accessibilityLabel={subj.name}
                 style={({ pressed }) => [
-                  styles.footerBtn,
+                  styles.row,
+                  !isLast && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: colors.divider,
+                  },
                   {
-                    borderTopColor: colors.border,
-                    opacity: pressed ? 0.7 : 1,
+                    backgroundColor: isSelected ? colors.accentSoft : 'transparent',
+                    opacity: pressed ? 0.72 : 1,
                   },
                 ]}
               >
-                <Text style={[styles.clearText, { color: colors.textSecondary }]}>
-                  Clear selection
-                </Text>
+                <View style={styles.rowLeft}>
+                  <View
+                    style={[styles.colorDot, { backgroundColor: subj.color }]}
+                  />
+                  <Text
+                    style={[
+                      styles.rowText,
+                      {
+                        color: isSelected ? colors.accentOnBg : colors.textPrimary,
+                        fontFamily: isSelected
+                          ? 'Inter_600SemiBold'
+                          : 'Inter_500Medium',
+                      },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {subj.name}
+                  </Text>
+                </View>
+                {isSelected ? (
+                  <Check size={18} strokeWidth={2.2} color={colors.accentOnBg} />
+                ) : null}
               </Pressable>
-            ) : null}
-          </Pressable>
-        </Animated.View>
-      </Pressable>
-    </Modal>
+            );
+          })
+        )}
+      </ScrollView>
+    </GlassSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
+  sheetContent: {
+    paddingBottom: 12,
   },
-  dialog: {
-    width: 256,
-    borderRadius: 14,
-    overflow: 'hidden',
-  },
-  dialogInner: {
-    maxHeight: '100%',
-    flexShrink: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingTop: 8,
-    paddingBottom: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  title: {
-    fontSize: 15,
-    fontFamily: 'Inter_600SemiBold',
-  },
-  closeBtn: {
-    width: 44,
-    height: 44,
-    marginRight: -10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  list: {
-    flexShrink: 1,
-    paddingHorizontal: 14,
+  listContent: {
+    paddingHorizontal: 12,
+    paddingBottom: 4,
   },
   row: {
-    minHeight: 44,
+    minHeight: 50,
+    paddingHorizontal: 14,
+    borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
   },
   rowLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     flex: 1,
   },
   colorDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
   },
   rowText: {
     fontSize: 15,
     flex: 1,
   },
-  footerBtn: {
-    minHeight: 46,
-    paddingHorizontal: 16,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    justifyContent: 'center',
-  },
-  clearText: {
-    fontSize: 14,
-    fontFamily: 'Inter_500Medium',
-  },
   emptyText: {
-    fontSize: 13,
+    fontSize: 14,
     fontFamily: 'Inter_400Regular',
-    paddingVertical: 18,
+    padding: 20,
+    textAlign: 'center',
   },
 });

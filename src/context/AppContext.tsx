@@ -40,6 +40,7 @@ import {
   Subject,
 } from '@/types';
 import { generateId, getLocalDateKey } from '@/utils/date';
+import { ToastAction } from '@/components/Toast';
 import {
   cancelAllTimerNotifications,
   scheduleTimerNotification,
@@ -60,7 +61,12 @@ interface AppContextValue {
   selectedSubject: Subject | null;
   goalJustReached: boolean;
   toastMessage: string | null;
-  showToast: (message: string) => void;
+  toastAction: ToastAction | null;
+  showToast: (
+    message: string,
+    options?: { durationMs?: number; action?: ToastAction | null }
+  ) => void;
+  dismissToast: () => void;
   dismissGoalCelebration: () => void;
 
   // Timer controls
@@ -138,18 +144,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [stopwatchElapsedMs, setStopwatchElapsedMs] = useState<number>(0);
   const [goalJustReached, setGoalJustReached] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastAction, setToastAction] = useState<ToastAction | null>(null);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showToast = useCallback((message: string) => {
+  const dismissToast = useCallback(() => {
     if (toastTimerRef.current) {
       clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
     }
-    setToastMessage(message);
-    toastTimerRef.current = setTimeout(() => {
-      setToastMessage(null);
-    }, 2000);
+    setToastMessage(null);
+    setToastAction(null);
   }, []);
+
+  const showToast = useCallback(
+    (
+      message: string,
+      options?: { durationMs?: number; action?: ToastAction | null }
+    ) => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      setToastMessage(message);
+      setToastAction(options?.action ?? null);
+      const duration = options?.durationMs ?? 2000;
+      toastTimerRef.current = setTimeout(() => {
+        setToastMessage(null);
+        setToastAction(null);
+      }, duration);
+    },
+    []
+  );
 
   useEffect(() => {
     return () => {
@@ -857,21 +882,58 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const removeSubject = useCallback(
     async (id: string) => {
       const target = subjectsRef.current.find((s) => s.id === id);
+      const wasActive = timerRef.current.subjectId === id;
       await deleteSubject(id);
       setSubjects((prev) => prev.filter((s) => s.id !== id));
-      if (timerRef.current.subjectId === id) {
+      if (wasActive) {
         setTimer((t) => ({ ...t, subjectId: null }));
       }
-      showToast(target ? `Tag "${target.name}" deleted` : 'Tag deleted');
+      showToast(target ? `Tag "${target.name}" deleted` : 'Tag deleted', {
+        durationMs: 5000,
+        action: target
+          ? {
+              label: 'Undo',
+              onPress: () => {
+                void createSubject(target.name, target.color)
+                  .then((restored) => {
+                    setSubjects((prev) => [...prev, restored]);
+                    if (wasActive) {
+                      setTimer((t) => ({ ...t, subjectId: restored.id }));
+                    }
+                  })
+                  .catch(() => {});
+              },
+            }
+          : null,
+      });
     },
     [showToast]
   );
 
   const removeSession = useCallback(
     async (id: string) => {
+      const target = sessionsRef.current.find((s) => s.id === id) ?? null;
       await deleteSessionById(id);
       setSessions((prev) => prev.filter((s) => s.id !== id));
-      showToast('Session deleted');
+      showToast('Session deleted', {
+        durationMs: 5000,
+        action: target
+          ? {
+              label: 'Undo',
+              onPress: () => {
+                void insertSessionIfNotExists(target)
+                  .then((inserted) => {
+                    if (inserted) {
+                      setSessions((prev) =>
+                        [target, ...prev].sort((a, b) => b.startTime - a.startTime)
+                      );
+                    }
+                  })
+                  .catch(() => {});
+              },
+            }
+          : null,
+      });
     },
     [showToast]
   );
@@ -1000,7 +1062,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       selectedSubject,
       goalJustReached,
       toastMessage,
+      toastAction,
       showToast,
+      dismissToast,
       dismissGoalCelebration,
       setSessionMode,
       selectSubject,
@@ -1036,7 +1100,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       selectedSubject,
       goalJustReached,
       toastMessage,
+      toastAction,
       showToast,
+      dismissToast,
       dismissGoalCelebration,
       setSessionMode,
       selectSubject,

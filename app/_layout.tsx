@@ -10,28 +10,39 @@ import {
   useFonts,
 } from '@expo-google-fonts/inter';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AmbientBackground } from '@/components/AmbientBackground';
 import { ToastBanner } from '@/components/Toast';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { useTheme } from '@/theme/ThemeContext';
 
 function RootNavigator() {
-  const { isReady, toastMessage } = useApp();
+  const { isReady, toastMessage, toastAction, dismissToast } = useApp();
   const { colors, resolvedTheme } = useTheme();
 
   if (!isReady) {
-    return <View style={[styles.splash, { backgroundColor: colors.background }]} />;
+    return <View style={[styles.splash, { backgroundColor: colors.gradientMid }]} />;
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <AmbientBackground>
       <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      >
         <Stack.Screen name="index" />
         <Stack.Screen name="analytics" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
       </Stack>
-      <ToastBanner message={toastMessage} />
-    </View>
+      <ToastBanner
+        message={toastMessage}
+        action={toastAction}
+        onActionDone={dismissToast}
+      />
+    </AmbientBackground>
   );
 }
 
@@ -44,7 +55,7 @@ export default function RootLayout() {
   });
 
   if (!fontsLoaded) {
-    return <View style={[styles.splash, { backgroundColor: '#000000' }]} />;
+    return <View style={[styles.splash, { backgroundColor: '#101217' }]} />;
   }
 
   return (
@@ -57,9 +68,6 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   splash: {
     flex: 1,
   },

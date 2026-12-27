@@ -1,7 +1,13 @@
 import React, { createContext, useContext, useEffect, useMemo } from 'react';
 import { useColorScheme } from 'react-native';
 import * as SystemUI from 'expo-system-ui';
-import { ColorPalette, DARK_PALETTE, hexToRgba, LIGHT_PALETTE } from '@/theme/colors';
+import {
+  ColorPalette,
+  DARK_PALETTE,
+  ensureAccessibleAccent,
+  hexToRgba,
+  LIGHT_PALETTE,
+} from '@/theme/colors';
 import { ThemeMode } from '@/types';
 
 interface ThemeContextValue {
@@ -36,16 +42,18 @@ export function ThemeProvider({
   const colors = useMemo<ColorPalette>(() => {
     const base = resolvedTheme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE;
     const effectiveAccent = accentColor || base.accent;
+    const accessible = ensureAccessibleAccent(effectiveAccent, base.gradientMid, 3.0);
     return {
       ...base,
       accent: effectiveAccent,
-      accentSoft: hexToRgba(effectiveAccent, resolvedTheme === 'dark' ? 0.14 : 0.12),
+      accentOnBg: accessible,
+      accentSoft: hexToRgba(effectiveAccent, resolvedTheme === 'dark' ? 0.18 : 0.13),
     };
   }, [resolvedTheme, accentColor]);
 
   useEffect(() => {
-    SystemUI.setBackgroundColorAsync(colors.background).catch(() => {});
-  }, [colors.background]);
+    SystemUI.setBackgroundColorAsync(colors.gradientMid).catch(() => {});
+  }, [colors.gradientMid]);
 
   const value = useMemo(
     () => ({ colors, resolvedTheme, themeMode }),

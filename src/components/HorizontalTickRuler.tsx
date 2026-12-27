@@ -1,6 +1,5 @@
 import React from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useTheme } from '@/theme/ThemeContext';
 
 export const DURATION_STEPS = [
@@ -17,6 +16,10 @@ interface HorizontalTickRulerProps {
   width?: number;
 }
 
+/**
+ * Horizontal tick ruler with natural per-tick distance fade so it sits
+ * seamlessly over the soft mint-grey to blush gradient with zero box seam.
+ */
 export function HorizontalTickRuler({
   translateX,
   activeIndex,
@@ -41,6 +44,9 @@ export function HorizontalTickRuler({
             const isHalfHour = m > 0 && m % 30 === 0;
             const isQuarter = m > 0 && m % 15 === 0;
             const isActive = idx === activeIndex;
+            const dist = Math.abs(idx - activeIndex);
+            // Smooth edge falloff so ticks fade naturally into any gradient background
+            const edgeFade = dist >= 6 ? 0.08 : Math.max(0.14, 1 - dist * 0.14);
             const tickHeight = isActive
               ? 22
               : isZero
@@ -60,7 +66,7 @@ export function HorizontalTickRuler({
                     styles.tickLine,
                     {
                       height: tickHeight,
-                      opacity: isActive ? 0.95 : isHalfHour || isZero ? 0.78 : isQuarter ? 0.56 : 0.34,
+                      opacity: edgeFade,
                       backgroundColor:
                         isZero || isHalfHour || isActive
                           ? colors.textPrimary
@@ -74,27 +80,6 @@ export function HorizontalTickRuler({
             );
           })}
         </Animated.View>
-
-        {/* Ambient edge fade mask (no fixed border) */}
-        <Svg
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-          width={width}
-          height={48}
-        >
-          <Defs>
-            <LinearGradient id="leftAmbientFade" x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor={colors.background} stopOpacity="1" />
-              <Stop offset="1" stopColor={colors.background} stopOpacity="0" />
-            </LinearGradient>
-            <LinearGradient id="rightAmbientFade" x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor={colors.background} stopOpacity="0" />
-              <Stop offset="1" stopColor={colors.background} stopOpacity="1" />
-            </LinearGradient>
-          </Defs>
-          <Rect x="0" y="0" width="60" height="48" fill="url(#leftAmbientFade)" />
-          <Rect x={width - 60} y="0" width="60" height="48" fill="url(#rightAmbientFade)" />
-        </Svg>
       </View>
 
       {/* Single red vertical scale center marker */}

@@ -1,5 +1,7 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { GlassSheet } from '@/components/GlassSheet';
+import { getContrastTextColor } from '@/theme/colors';
 import { useTheme } from '@/theme/ThemeContext';
 
 interface ConfirmModalProps {
@@ -24,97 +26,70 @@ export function ConfirmModal({
   onCancel,
 }: ConfirmModalProps) {
   const { colors } = useTheme();
+  const confirmBg = destructive ? colors.danger : colors.accent;
+  const confirmText = getContrastTextColor(confirmBg);
 
   return (
-    <Modal
+    <GlassSheet
       visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onCancel}
+      onClose={onCancel}
+      variant="dialog"
+      showHandle={false}
+      contentStyle={styles.dialogContent}
     >
-      <Pressable style={styles.backdrop} onPress={onCancel}>
+      <Text style={[styles.title, { color: colors.textPrimary }]}>{title}</Text>
+      <Text style={[styles.message, { color: colors.textSecondary }]}>
+        {message}
+      </Text>
+      <View style={styles.actions}>
         <Pressable
-          style={[
-            styles.dialog,
+          onPress={onCancel}
+          style={({ pressed }) => [
+            styles.button,
             {
               backgroundColor: colors.elevatedCard,
-              borderColor: colors.border,
+              opacity: pressed ? 0.75 : 1,
             },
           ]}
-          onPress={(e) => e.stopPropagation()}
         >
-          <Text style={[styles.title, { color: colors.textPrimary }]}>{title}</Text>
-          <Text style={[styles.message, { color: colors.textSecondary }]}>
-            {message}
+          <Text style={[styles.buttonText, { color: colors.textPrimary }]}>
+            {cancelLabel}
           </Text>
-          <View style={styles.actions}>
-            <Pressable
-              onPress={onCancel}
-              style={({ pressed }) => [
-                styles.button,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}
-            >
-              <Text style={[styles.buttonText, { color: colors.textPrimary }]}>
-                {cancelLabel}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={onConfirm}
-              style={({ pressed }) => [
-                styles.button,
-                {
-                  backgroundColor: destructive ? colors.dangerSoft : colors.accentSoft,
-                  borderColor: destructive ? colors.danger : colors.accent,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.buttonText,
-                  { color: destructive ? colors.danger : colors.accent },
-                ]}
-              >
-                {confirmLabel}
-              </Text>
-            </Pressable>
-          </View>
         </Pressable>
-      </Pressable>
-    </Modal>
+        <Pressable
+          onPress={onConfirm}
+          style={({ pressed }) => [
+            styles.button,
+            {
+              backgroundColor: confirmBg,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <Text style={[styles.buttonText, { color: confirmText }]}>
+            {confirmLabel}
+          </Text>
+        </Pressable>
+      </View>
+    </GlassSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-  },
-  dialog: {
-    width: '100%',
-    maxWidth: 360,
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 20,
+  dialogContent: {
+    padding: 22,
   },
   title: {
-    fontSize: 16,
-    fontFamily: 'Inter_600SemiBold',
+    fontSize: 18,
+    fontFamily: 'Inter_700Bold',
     marginBottom: 8,
+    letterSpacing: -0.2,
   },
   message: {
     fontSize: 14,
     fontFamily: 'Inter_400Regular',
     lineHeight: 20,
-    marginBottom: 20,
+    marginBottom: 22,
   },
   actions: {
     flexDirection: 'row',
@@ -122,13 +97,14 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   button: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 8,
-    borderWidth: 1,
+    minHeight: 48,
+    paddingHorizontal: 20,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   buttonText: {
     fontSize: 14,
-    fontFamily: 'Inter_500Medium',
+    fontFamily: 'Inter_600SemiBold',
   },
 });
