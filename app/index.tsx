@@ -94,11 +94,15 @@ export default function FocusHomeScreen() {
   const modePulseScale = useRef(new Animated.Value(1)).current;
   const modePulseOpacity = useRef(new Animated.Value(0.9)).current;
 
-  // Slide-swap animation for active dual controls (paused: Resume left, Stop right)
-  const swapSlide = useRef(new Animated.Value(0)).current;
+  // Fade-out, move, fade-in swap for button labels (no crossing or resizing)
+  const swapOpacity = useRef(new Animated.Value(1)).current;
+  const swapShiftY = useRef(new Animated.Value(0)).current;
+  const swapGenRef = useRef(0);
+  const swapFirstRenderRef = useRef(true);
 
-  // Shared hold-to-stop progress for BOTH Focus Stop and Stopwatch Paused Stop
+  // Shared hold-to-stop progress + 0.96 press scale for Stop button
   const stopHoldProgress = useRef(new Animated.Value(0)).current;
+  const stopScale = useRef(new Animated.Value(1)).current;
   const stopHoldCompletedRef = useRef(false);
 
   const goToPage = useCallback(
@@ -176,20 +180,66 @@ export default function FocusHomeScreen() {
     }).start();
   }, [showScroller, scrollerOpacity, reduceMotion]);
 
-  // Smooth slide-swap animation when transitioning between running & paused
+  const wasIdleRef = useRef(isIdle);
+  const showLapLive = isStopwatch && isRunning;
+  const [displayedIsRunning, setDisplayedIsRunning] = useState(isRunning);
+  const [displayedShowLap, setDisplayedShowLap] = useState(showLapLive);
+
+  // When labels swap: fade out, nudge vertically, swap text/icon, fade in (no crossing/resizing)
   useEffect(() => {
-    if (reduceMotion) {
-      swapSlide.setValue(0);
+    const comingFromIdle = wasIdleRef.current;
+    wasIdleRef.current = isIdle;
+
+    if (swapFirstRenderRef.current || isIdle || comingFromIdle) {
+      swapFirstRenderRef.current = false;
+      swapGenRef.current += 1;
+      setDisplayedIsRunning(isRunning);
+      setDisplayedShowLap(showLapLive);
+      swapOpacity.setValue(1);
+      swapShiftY.setValue(0);
       return;
     }
-    swapSlide.setValue(isPaused ? 12 : -12);
-    Animated.spring(swapSlide, {
-      toValue: 0,
-      tension: 280,
-      friction: 22,
-      useNativeDriver: true,
-    }).start();
-  }, [isPaused, swapSlide, reduceMotion]);
+    if (displayedIsRunning === isRunning && displayedShowLap === showLapLive) {
+      return;
+    }
+    const gen = ++swapGenRef.current;
+    if (reduceMotion) {
+      setDisplayedIsRunning(isRunning);
+      setDisplayedShowLap(showLapLive);
+      swapOpacity.setValue(1);
+      swapShiftY.setValue(0);
+      return;
+    }
+    Animated.parallel([
+      Animated.timing(swapOpacity, {
+        toValue: 0,
+        duration: 85,
+        useNativeDriver: true,
+      }),
+      Animated.timing(swapShiftY, {
+        toValue: 4,
+        duration: 85,
+        useNativeDriver: true,
+      }),
+    ]).start(({ finished }) => {
+      if (!finished || swapGenRef.current !== gen) return;
+      setDisplayedIsRunning(isRunning);
+      setDisplayedShowLap(showLapLive);
+      swapShiftY.setValue(-4);
+      Animated.parallel([
+        Animated.timing(swapOpacity, {
+          toValue: 1,
+          duration: 130,
+          useNativeDriver: true,
+        }),
+        Animated.timing(swapShiftY, {
+          toValue: 0,
+          duration: 130,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    });
+  }, [isIdle, isRunning, showLapLive, displayedIsRunning, displayedShowLap, swapOpacity, swapShiftY, reduceMotion]);
 
   // Gentle pulse on mode icon while running; steady when idle/paused
   useEffect(() => {
@@ -394,6 +444,14 @@ export default function FocusHomeScreen() {
   const handleStopPressIn = () => {
     stopHoldCompletedRef.current = false;
     stopHoldProgress.setValue(0);
+    if (!reduceMotion) {
+      Animated.spring(stopScale, {
+        toValue: 0.96,
+        tension: 340,
+        friction: 22,
+        useNativeDriver: true,
+      }).start();
+    }
     Animated.timing(stopHoldProgress, {
       toValue: 1,
       duration: LONG_PRESS_STOP_MS,
@@ -405,12 +463,21 @@ export default function FocusHomeScreen() {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
         }
         stopHoldProgress.setValue(0);
+        stopScale.setValue(1);
         void stopTimer();
       }
     });
   };
 
   const handleStopPressOut = () => {
+    if (!reduceMotion) {
+      Animated.spring(stopScale, {
+        toValue: 1,
+        tension: 260,
+        friction: 20,
+        useNativeDriver: true,
+      }).start();
+    }
     if (!stopHoldCompletedRef.current) {
       stopHoldProgress.stopAnimation();
       Animated.timing(stopHoldProgress, {
@@ -459,87 +526,121 @@ export default function FocusHomeScreen() {
     </AnimatedPressable>
   );
 
-  // Active dual controls: Resume/Pause ALWAYS left, Stop (hold) / Lap ALWAYS right, sliding smoothly on swap
-  const renderActiveDualControls = () => {
-    const showLap = isStopwatch && isRunning;
+  // Equal-width 56dp active pills with fixed slots: fade out -> move -> fade in (no crossing/resizing)
+  const renderActiveControlsRow = () => {
+    const showLapSlot = displayedShowLap;
+    const primaryLabel = displayedIsRunning ? 'Pause' : 'Resume';
+    const contentAnimStyle = {
+      opacity: swapOpacity,
+      transform: [{ translateY: swapShiftY }],
+    };
+
     return (
-      <View style={styles.dualRow}>
-        <Animated.View style={{ transform: [{ translateX: swapSlide }] }}>
+      <>
+        <View style={styles.equalSlot}>
           <AnimatedPressable
+            scaleTo={0.96}
             onPress={handlePrimaryPress}
             accessibilityLabel={isRunning ? 'Pause' : 'Resume'}
             style={[
-              styles.dualPrimaryPill,
+              styles.equalPill,
               {
                 backgroundColor: colors.accent,
                 shadowColor: colors.shadowColor,
               },
             ]}
           >
-            {isRunning ? (
-              <Pause size={17} strokeWidth={2} color={colors.accentText} />
-            ) : (
-              <Play size={17} strokeWidth={2} color={colors.accentText} />
-            )}
-            <Text style={[styles.primaryPillText, { color: colors.accentText }]}>
-              {isRunning ? 'Pause' : 'Resume'}
-            </Text>
+            <Animated.View style={[styles.pillInner, contentAnimStyle]}>
+              {displayedIsRunning ? (
+                <Pause size={17} strokeWidth={2} color={colors.accentText} />
+              ) : (
+                <Play size={17} strokeWidth={2} color={colors.accentText} />
+              )}
+              <Text
+                style={[styles.equalPillText, { color: colors.accentText }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+              >
+                {primaryLabel}
+              </Text>
+            </Animated.View>
           </AnimatedPressable>
-        </Animated.View>
+        </View>
 
-        <Animated.View style={{ transform: [{ translateX: Animated.multiply(swapSlide, -1) }] }}>
-          {showLap ? (
+        <View style={styles.equalSlot}>
+          {showLapSlot ? (
             <AnimatedPressable
+              scaleTo={0.96}
               onPress={() => void recordLap()}
               accessibilityLabel="Record lap"
               style={[
-                styles.dualSecondaryPill,
+                styles.equalPill,
                 {
                   backgroundColor: colors.cardSolid,
+                  borderWidth: 1,
                   borderColor: colors.border,
                   shadowColor: colors.shadowColor,
                 },
               ]}
             >
-              <Flag size={17} strokeWidth={1.9} color={colors.textPrimary} />
-              <Text style={[styles.secondaryPillText, { color: colors.textPrimary }]}>
-                Lap
-              </Text>
+              <Animated.View style={[styles.pillInner, contentAnimStyle]}>
+                <Flag size={16} strokeWidth={1.9} color={colors.textPrimary} />
+                <Text
+                  style={[styles.equalPillText, { color: colors.textPrimary }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                >
+                  Lap
+                </Text>
+              </Animated.View>
             </AnimatedPressable>
           ) : (
-            <Pressable
-              onPressIn={handleStopPressIn}
-              onPressOut={handleStopPressOut}
-              accessibilityLabel="Hold to stop"
-              style={({ pressed }) => [
-                styles.dualSecondaryPill,
-                styles.stopHoldPill,
-                {
-                  backgroundColor: colors.cardSolid,
-                  borderColor: colors.border,
-                  shadowColor: colors.shadowColor,
-                  opacity: pressed ? 0.9 : 1,
-                },
-              ]}
-            >
-              <Animated.View
-                pointerEvents="none"
+            <Animated.View style={{ transform: [{ scale: stopScale }] }}>
+              <Pressable
+                onPressIn={handleStopPressIn}
+                onPressOut={handleStopPressOut}
+                accessibilityLabel="Hold to stop"
                 style={[
-                  styles.stopFill,
+                  styles.equalPill,
+                  styles.stopHoldPill,
                   {
-                    width: stopFillWidth,
-                    backgroundColor: colors.dangerSoft,
+                    backgroundColor: colors.cardSolid,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    shadowColor: colors.shadowColor,
                   },
                 ]}
-              />
-              <Square size={15} strokeWidth={2} color={colors.danger} />
-              <Text style={[styles.secondaryPillText, { color: colors.danger }]}>
-                Stop
-              </Text>
-            </Pressable>
+              >
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.stopFill,
+                    {
+                      width: stopFillWidth,
+                      backgroundColor: colors.dangerSoft,
+                    },
+                  ]}
+                />
+                <Animated.View style={[styles.pillInner, contentAnimStyle]}>
+                  <Square size={15} strokeWidth={2} color={colors.danger} />
+                  <Text
+                    style={[styles.equalPillText, { color: colors.danger }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                  >
+                    Stop
+                  </Text>
+                </Animated.View>
+              </Pressable>
+            </Animated.View>
           )}
-        </Animated.View>
-      </View>
+        </View>
+
+        <View style={styles.controlsRight}>{labelButtonNode}</View>
+      </>
     );
   };
 
@@ -692,37 +793,43 @@ export default function FocusHomeScreen() {
             />
           </Animated.View>
 
-          {/* Controls Slot: centered primary/dual buttons + Label icon button on RIGHT */}
+          {/* Controls Slot: 16dp side margins, 16dp gaps, 56dp pills, 48dp label circle */}
           <Animated.View style={[styles.controlsSlot, { opacity: surroundOpacity }]}>
             <View style={styles.controlsBar}>
-              <View style={styles.controlsSideSpacer} />
-
-              <View style={styles.controlsCenter}>
-                {isIdle ? (
-                  <AnimatedPressable
-                    onPress={handlePrimaryPress}
-                    accessibilityLabel={
-                      isStopwatch ? 'Start stopwatch' : isBreak ? 'Start Break' : 'Start Focus'
-                    }
-                    style={[
-                      styles.primaryPill,
-                      {
-                        backgroundColor: colors.accent,
-                        shadowColor: colors.shadowColor,
-                      },
-                    ]}
-                  >
-                    <Play size={18} strokeWidth={2} color={colors.accentText} />
-                    <Text style={[styles.primaryPillText, { color: colors.accentText }]}>
-                      {isStopwatch ? 'Start' : isBreak ? 'Start Break' : 'Start Focus'}
-                    </Text>
-                  </AnimatedPressable>
-                ) : (
-                  renderActiveDualControls()
-                )}
-              </View>
-
-              <View style={styles.controlsRight}>{labelButtonNode}</View>
+              {isIdle ? (
+                <>
+                  <View style={styles.controlsSideSpacer} />
+                  <View style={styles.controlsCenter}>
+                    <AnimatedPressable
+                      scaleTo={0.96}
+                      onPress={handlePrimaryPress}
+                      accessibilityLabel={
+                        isStopwatch ? 'Start stopwatch' : isBreak ? 'Start Break' : 'Start Focus'
+                      }
+                      style={[
+                        styles.primaryPill,
+                        {
+                          backgroundColor: colors.accent,
+                          shadowColor: colors.shadowColor,
+                        },
+                      ]}
+                    >
+                      <Play size={18} strokeWidth={2} color={colors.accentText} />
+                      <Text
+                        style={[styles.primaryPillText, { color: colors.accentText }]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.82}
+                      >
+                        {isStopwatch ? 'Start' : isBreak ? 'Start Break' : 'Start Focus'}
+                      </Text>
+                    </AnimatedPressable>
+                  </View>
+                  <View style={styles.controlsRight}>{labelButtonNode}</View>
+                </>
+              ) : (
+                renderActiveControlsRow()
+              )}
             </View>
           </Animated.View>
         </View>
@@ -807,8 +914,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   page: {
-    flex: 1,
-    paddingHorizontal: 18,
+    flexGrow: 0,
+    flexShrink: 0,
+    paddingHorizontal: 16,
   },
   topBlank: {
     height: TOP_BLANK_HEIGHT,
@@ -880,21 +988,52 @@ const styles = StyleSheet.create({
   controlsBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 16,
     width: '100%',
   },
   controlsSideSpacer: {
     width: 48,
+    flexShrink: 0,
   },
   controlsCenter: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
   controlsRight: {
     width: 48,
-    alignItems: 'flex-end',
+    flexShrink: 0,
+    alignItems: 'center',
     justifyContent: 'center',
+  },
+  equalSlot: {
+    flex: 1,
+    minWidth: 0,
+  },
+  equalPill: {
+    width: '100%',
+    height: 56,
+    borderRadius: 28,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  pillInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    maxWidth: '100%',
+  },
+  equalPillText: {
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+    flexShrink: 1,
   },
   labelBtn: {
     width: 48,
@@ -904,9 +1043,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
     position: 'relative',
   },
   labelColorDot: {
@@ -920,56 +1059,23 @@ const styles = StyleSheet.create({
   },
   primaryPill: {
     minWidth: 162,
-    height: 52,
-    paddingHorizontal: 24,
-    borderRadius: 26,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
-    shadowOpacity: 0.16,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 5,
-  },
-  primaryPillText: {
-    fontSize: 15,
-    fontFamily: 'Inter_600SemiBold',
-  },
-  dualRow: {
+    maxWidth: '100%',
+    height: 56,
+    paddingHorizontal: 22,
+    borderRadius: 28,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
-  dualPrimaryPill: {
-    minWidth: 104,
-    height: 50,
-    paddingHorizontal: 14,
-    borderRadius: 25,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    shadowOpacity: 0.14,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
-  dualSecondaryPill: {
-    minWidth: 88,
-    height: 50,
-    paddingHorizontal: 13,
-    borderRadius: 25,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
+  primaryPillText: {
+    fontSize: 15,
+    fontFamily: 'Inter_600SemiBold',
+    flexShrink: 1,
   },
   stopHoldPill: {
     overflow: 'hidden',
@@ -980,10 +1086,6 @@ const styles = StyleSheet.create({
     left: 0,
     top: 0,
     bottom: 0,
-  },
-  secondaryPillText: {
-    fontSize: 14,
-    fontFamily: 'Inter_600SemiBold',
   },
   subtleAction: {
     minHeight: 48,

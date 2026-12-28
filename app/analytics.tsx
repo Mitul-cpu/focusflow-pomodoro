@@ -79,14 +79,16 @@ export default function AnalyticsAndHistoryScreen() {
     useApp();
 
   const [sectionTab, setSectionTab] = useState<'analytics' | 'history'>('analytics');
-  const [tabBarWidth, setTabBarWidth] = useState(width - 40);
+  const [pageWidth, setPageWidth] = useState(width);
+  const [tabBarWidth, setTabBarWidth] = useState(Math.max(160, width - 40));
+  const [measuredChartWidth, setMeasuredChartWidth] = useState(0);
   const tabIndicatorX = useRef(new Animated.Value(0)).current;
   const pagerX = useRef(new Animated.Value(0)).current;
 
   const sectionTabRef = useRef<'analytics' | 'history'>('analytics');
   sectionTabRef.current = sectionTab;
-  const widthRef = useRef(width);
-  widthRef.current = width;
+  const widthRef = useRef(pageWidth);
+  widthRef.current = pageWidth;
   const reduceRef = useRef(reduceMotion);
   reduceRef.current = reduceMotion;
 
@@ -157,9 +159,9 @@ export default function AnalyticsAndHistoryScreen() {
   switchTabRef.current = switchTab;
 
   useEffect(() => {
-    pagerX.setValue(sectionTabRef.current === 'analytics' ? 0 : -width);
+    pagerX.setValue(sectionTabRef.current === 'analytics' ? 0 : -pageWidth);
     tabIndicatorX.setValue(sectionTabRef.current === 'analytics' ? 0 : tabBarWidth / 2);
-  }, [width, tabBarWidth, pagerX, tabIndicatorX]);
+  }, [pageWidth, tabBarWidth, pagerX, tabIndicatorX]);
 
   // Swipe left/right to switch between Analytics and History (leaves edge Back free)
   const swipePan = useRef(
@@ -333,7 +335,10 @@ export default function AnalyticsAndHistoryScreen() {
     1,
     today.totalBreakSeconds / Math.max(1800, today.totalFocusSeconds * 0.25)
   );
-  const chartWidth = Math.min(width - 48, 480);
+  const fallbackChartWidth = Math.max(180, Math.min(pageWidth - 50, 480));
+  const chartWidth = measuredChartWidth > 0 ? Math.min(measuredChartWidth, 480) : fallbackChartWidth;
+  const indicatorWidth = Math.max(44, tabBarWidth * 0.36);
+  const indicatorOffset = (tabBarWidth / 2 - indicatorWidth) / 2;
 
   const cardSurface = {
     backgroundColor: colors.card,
@@ -463,6 +468,9 @@ export default function AnalyticsAndHistoryScreen() {
                     fontFamily: active ? 'Inter_700Bold' : 'Inter_500Medium',
                   },
                 ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
               >
                 {tab === 'analytics' ? 'Analytics' : `History (${sessions.length})`}
               </Text>
@@ -473,8 +481,8 @@ export default function AnalyticsAndHistoryScreen() {
           style={[
             styles.tabUnderline,
             {
-              width: Math.max(40, tabBarWidth / 2 - 24),
-              left: 12,
+              width: indicatorWidth,
+              left: indicatorOffset,
               backgroundColor: colors.accentOnBg,
               transform: [{ translateX: tabIndicatorX }],
             },
@@ -482,20 +490,30 @@ export default function AnalyticsAndHistoryScreen() {
         />
       </View>
 
-      {/* Swipeable 2-page container (Analytics <-> History) */}
-      <View style={styles.swipeHost} {...swipePan.panHandlers}>
+      {/* Swipeable 2-page container (Analytics <-> History): strictly screen-wide pages */}
+      <View
+        style={styles.swipeHost}
+        onLayout={(e: LayoutChangeEvent) => {
+          const w = Math.round(e.nativeEvent.layout.width);
+          if (w > 0 && w !== pageWidth) setPageWidth(w);
+        }}
+        {...swipePan.panHandlers}
+      >
+        {/* ANALYTICS PAGE */}
         <Animated.View
+          accessibilityElementsHidden={sectionTab !== 'analytics'}
+          importantForAccessibility={sectionTab === 'analytics' ? 'yes' : 'no-hide-descendants'}
           style={[
-            styles.pagerTrack,
+            styles.pagerPage,
             {
-              width: width * 2,
+              left: 0,
+              width: pageWidth,
               transform: [{ translateX: pagerX }],
             },
           ]}
         >
-          {/* ANALYTICS PAGE */}
           <ScrollView
-            style={{ width }}
+            style={styles.pageScroll}
             contentContainerStyle={[
               styles.scrollContent,
               { paddingBottom: Math.max(32, insets.bottom + 24) },
@@ -670,10 +688,18 @@ export default function AnalyticsAndHistoryScreen() {
                 <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                   Weekly focus
                 </Text>
-                <View style={[styles.card, styles.chartCard, cardSurface]}>
+                <View
+                  style={[styles.card, styles.chartCard, cardSurface]}
+                  onLayout={(e: LayoutChangeEvent) => {
+                    const inner = Math.floor(e.nativeEvent.layout.width - 10);
+                    if (inner > 120 && inner !== measuredChartWidth) setMeasuredChartWidth(inner);
+                  }}
+                >
                   <FocusBarChart
                     buckets={weekly.buckets}
                     chartType={chartType}
+                    calendarMode="week"
+                    weekStartDay={settings.weekStartDay}
                     width={chartWidth}
                   />
                   <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
@@ -713,10 +739,18 @@ export default function AnalyticsAndHistoryScreen() {
                 <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                   Monthly focus
                 </Text>
-                <View style={[styles.card, styles.chartCard, cardSurface]}>
+                <View
+                  style={[styles.card, styles.chartCard, cardSurface]}
+                  onLayout={(e: LayoutChangeEvent) => {
+                    const inner = Math.floor(e.nativeEvent.layout.width - 10);
+                    if (inner > 120 && inner !== measuredChartWidth) setMeasuredChartWidth(inner);
+                  }}
+                >
                   <FocusBarChart
                     buckets={monthly.buckets}
                     chartType={chartType}
+                    calendarMode="month"
+                    weekStartDay={settings.weekStartDay}
                     width={chartWidth}
                   />
                   <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
@@ -754,10 +788,17 @@ export default function AnalyticsAndHistoryScreen() {
                 <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                   Yearly focus
                 </Text>
-                <View style={[styles.card, styles.chartCard, cardSurface]}>
+                <View
+                  style={[styles.card, styles.chartCard, cardSurface]}
+                  onLayout={(e: LayoutChangeEvent) => {
+                    const inner = Math.floor(e.nativeEvent.layout.width - 10);
+                    if (inner > 120 && inner !== measuredChartWidth) setMeasuredChartWidth(inner);
+                  }}
+                >
                   <FocusBarChart
                     buckets={yearly.buckets}
                     chartType={chartType}
+                    weekStartDay={settings.weekStartDay}
                     width={chartWidth}
                   />
                   <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
@@ -797,10 +838,17 @@ export default function AnalyticsAndHistoryScreen() {
                     {formatDateLabel(customRange.startMs)} – {formatDateLabel(customRange.endMs)}
                   </Text>
                 </Pressable>
-                <View style={[styles.card, styles.chartCard, cardSurface]}>
+                <View
+                  style={[styles.card, styles.chartCard, cardSurface]}
+                  onLayout={(e: LayoutChangeEvent) => {
+                    const inner = Math.floor(e.nativeEvent.layout.width - 10);
+                    if (inner > 120 && inner !== measuredChartWidth) setMeasuredChartWidth(inner);
+                  }}
+                >
                   <FocusBarChart
                     buckets={customAnalytics.buckets}
                     chartType={chartType}
+                    weekStartDay={settings.weekStartDay}
                     width={chartWidth}
                   />
                   <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
@@ -909,9 +957,23 @@ export default function AnalyticsAndHistoryScreen() {
               </View>
             </View>
           </ScrollView>
+        </Animated.View>
 
-          {/* HISTORY PAGE */}
-          <View style={[styles.historyContainer, { width }]}>
+        {/* HISTORY PAGE */}
+        <Animated.View
+          accessibilityElementsHidden={sectionTab !== 'history'}
+          importantForAccessibility={sectionTab === 'history' ? 'yes' : 'no-hide-descendants'}
+          style={[
+            styles.pagerPage,
+            styles.historyContainer,
+            {
+              left: pageWidth,
+              width: pageWidth,
+              paddingBottom: Math.max(0, insets.bottom),
+              transform: [{ translateX: pagerX }],
+            },
+          ]}
+        >
             <View style={[styles.searchBox, cardSurface]}>
               <Search size={18} strokeWidth={1.8} color={colors.textSecondary} />
               <TextInput
@@ -1001,7 +1063,6 @@ export default function AnalyticsAndHistoryScreen() {
                 </View>
               }
             />
-          </View>
         </Animated.View>
       </View>
 
@@ -1145,7 +1206,9 @@ const styles = StyleSheet.create({
   },
   textTabBtn: {
     flex: 1,
+    minWidth: 0,
     minHeight: 48,
+    paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1161,21 +1224,32 @@ const styles = StyleSheet.create({
   swipeHost: {
     flex: 1,
     overflow: 'hidden',
+    position: 'relative',
   },
-  pagerTrack: {
+  pagerPage: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    minWidth: 0,
+    overflow: 'hidden',
+  },
+  pageScroll: {
     flex: 1,
-    flexDirection: 'row',
+    width: '100%',
   },
   scrollContent: {
     paddingHorizontal: 20,
+    width: '100%',
   },
   dropdownRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 12,
     marginBottom: 16,
+    width: '100%',
   },
   dropdownCol: {
     flex: 1,
+    minWidth: 0,
   },
   section: {
     marginBottom: 22,
@@ -1191,11 +1265,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   metricCard: {
-    width: '48%',
+    flexBasis: '46%',
     flexGrow: 1,
+    minWidth: 0,
     borderRadius: 20,
     borderWidth: 1,
-    padding: 14,
+    padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -1211,10 +1286,11 @@ const styles = StyleSheet.create({
   },
   metricTextWrap: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   metricValue: {
-    fontSize: 17,
+    fontSize: 16,
     fontFamily: 'Inter_700Bold',
     fontVariant: ['tabular-nums'],
   },
@@ -1234,6 +1310,7 @@ const styles = StyleSheet.create({
   chartCard: {
     paddingHorizontal: 4,
     paddingVertical: 14,
+    overflow: 'hidden',
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -1337,7 +1414,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   historyContainer: {
-    flex: 1,
     paddingHorizontal: 20,
   },
   searchBox: {
@@ -1349,6 +1425,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 16,
     marginBottom: 12,
+    width: '100%',
     shadowOpacity: 0.06,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 4 },
@@ -1356,6 +1433,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     fontSize: 14,
     fontFamily: 'Inter_400Regular',
     paddingVertical: 10,
@@ -1367,6 +1445,7 @@ const styles = StyleSheet.create({
   },
   historyList: {
     flex: 1,
+    width: '100%',
     borderRadius: 20,
     borderWidth: 1,
     marginBottom: 20,

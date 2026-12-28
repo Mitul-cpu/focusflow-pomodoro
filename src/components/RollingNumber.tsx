@@ -45,6 +45,10 @@ export function RollingNumber({ value, direction = 1, style }: RollingNumberProp
   return (
     <View style={styles.clip}>
       <Animated.Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.78}
+        maxFontSizeMultiplier={1.25}
         style={[
           style,
           {
@@ -61,6 +65,7 @@ export function RollingNumber({ value, direction = 1, style }: RollingNumberProp
 
 const styles = StyleSheet.create({
   clip: {
+    width: '100%',
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',

@@ -424,9 +424,11 @@ export default function SettingsScreen() {
             return onDecrement();
           }}
           accessibilityLabel={`Decrease ${label}`}
-          style={{ ...styles.stepBtn, backgroundColor: colors.elevatedCard }}
+          style={styles.stepTouch}
         >
-          <Minus size={16} strokeWidth={2} color={colors.textPrimary} />
+          <View style={[styles.stepBtnVisual, { backgroundColor: colors.elevatedCard }]}>
+            <Minus size={18} strokeWidth={2} color={colors.textPrimary} />
+          </View>
         </HoldRepeatButton>
 
         <View style={styles.stepValWrap}>
@@ -444,9 +446,11 @@ export default function SettingsScreen() {
             return onIncrement();
           }}
           accessibilityLabel={`Increase ${label}`}
-          style={{ ...styles.stepBtn, backgroundColor: colors.elevatedCard }}
+          style={styles.stepTouch}
         >
-          <Plus size={16} strokeWidth={2} color={colors.textPrimary} />
+          <View style={[styles.stepBtnVisual, { backgroundColor: colors.elevatedCard }]}>
+            <Plus size={18} strokeWidth={2} color={colors.textPrimary} />
+          </View>
         </HoldRepeatButton>
       </View>
     </View>
@@ -1283,17 +1287,20 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   row: {
-    minHeight: 58,
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    gap: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
   },
   rowLabel: {
     fontSize: 15,
     fontFamily: 'Inter_600SemiBold',
     flex: 1,
+    minWidth: 0,
+    flexShrink: 1,
   },
   rowSub: {
     fontSize: 12,
@@ -1349,17 +1356,23 @@ const styles = StyleSheet.create({
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    flexShrink: 0,
   },
-  stepBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+  stepTouch: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepBtnVisual: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepValWrap: {
-    minWidth: 58,
+    width: 56,
     alignItems: 'center',
     justifyContent: 'center',
   },

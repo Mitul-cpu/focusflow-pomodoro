@@ -154,11 +154,13 @@ export function GlassDropdown<T extends string>({
             <Text
               style={[styles.triggerText, { color: colors.textPrimary }]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
             >
               {labelText}
             </Text>
           </View>
-          <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
+          <Animated.View style={[styles.chevronWrap, { transform: [{ rotate: chevronRotate }] }]}>
             <ChevronDown size={16} strokeWidth={2} color={colors.textSecondary} />
           </Animated.View>
         </Pressable>
@@ -270,34 +272,41 @@ export function GlassDropdown<T extends string>({
 
 const styles = StyleSheet.create({
   trigger: {
-    minHeight: 44,
-    paddingHorizontal: 14,
+    width: '100%',
+    minWidth: 0,
+    minHeight: 46,
+    paddingHorizontal: 12,
     borderRadius: 14,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
     shadowOpacity: 0.06,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 3 },
     elevation: 2,
   },
   triggerLeft: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    flexShrink: 1,
+    gap: 6,
   },
   triggerText: {
     fontSize: 14,
     fontFamily: 'Inter_600SemiBold',
     flexShrink: 1,
   },
+  chevronWrap: {
+    flexShrink: 0,
+  },
   dot: {
     width: 9,
     height: 9,
     borderRadius: 4.5,
+    flexShrink: 0,
   },
   modalRoot: {
     flex: 1,
