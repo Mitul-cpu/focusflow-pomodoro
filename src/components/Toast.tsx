@@ -100,8 +100,8 @@ export function ToastBanner({ message, action, onActionDone }: ToastBannerProps)
 
   if (!message) return null;
 
-  // Positioned cleanly above controls, scroller, and page dots
-  const bottomOffset = Math.max(16, insets.bottom + 8) + 36 + 64 + 12 + 56 + 14;
+  // Positioned cleanly above controls (64px) + scroller (56px) + safe gap
+  const bottomOffset = Math.max(20, insets.bottom + 12) + 64 + 12 + 56 + 14;
 
   return (
     <View

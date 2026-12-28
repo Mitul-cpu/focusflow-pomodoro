@@ -30,38 +30,68 @@ function getNiceMaxSeconds(rawMax: number): number {
   return Math.ceil(rawMax / 7200) * 7200;
 }
 
+/**
+ * Filter x-axis label positions so adjacent labels never collide (e.g., 30 and 31).
+ */
+function buildNonCollidingLabels(
+  items: Array<{ x: number; label: string }>
+): Array<{ x: number; label: string }> {
+  const minGap = 24;
+  const kept: Array<{ x: number; label: string }> = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item.label) continue;
+    const isLast = i === items.length - 1;
+    if (kept.length === 0) {
+      kept.push(item);
+      continue;
+    }
+    const prev = kept[kept.length - 1];
+    if (item.x - prev.x < minGap) {
+      if (isLast && kept.length >= 2) {
+        // Keep the very last edge label (e.g. 31) and drop the colliding previous one (e.g. 30)
+        kept[kept.length - 1] = item;
+      }
+      continue;
+    }
+    kept.push(item);
+  }
+  return kept;
+}
+
 export function FocusBarChart({
   buckets,
   chartType = 'bar',
-  height = 166,
+  height = 172,
   width = 320,
 }: FocusChartProps) {
   const { colors } = useTheme();
   const reduceMotion = useReduceMotion();
-  const enterOpacity = useRef(new Animated.Value(0)).current;
-  const enterTranslate = useRef(new Animated.Value(8)).current;
+  const morphOpacity = useRef(new Animated.Value(0)).current;
+  const morphScale = useRef(new Animated.Value(0.96)).current;
 
   useEffect(() => {
     if (reduceMotion) {
-      enterOpacity.setValue(1);
-      enterTranslate.setValue(0);
+      morphOpacity.setValue(1);
+      morphScale.setValue(1);
       return;
     }
-    enterOpacity.setValue(0);
-    enterTranslate.setValue(8);
+    morphOpacity.setValue(0);
+    morphScale.setValue(0.96);
     Animated.parallel([
-      Animated.timing(enterOpacity, {
+      Animated.timing(morphOpacity, {
         toValue: 1,
         duration: 240,
         useNativeDriver: true,
       }),
-      Animated.timing(enterTranslate, {
-        toValue: 0,
-        duration: 240,
+      Animated.spring(morphScale, {
+        toValue: 1,
+        tension: 250,
+        friction: 22,
         useNativeDriver: true,
       }),
     ]).start();
-  }, [chartType, buckets.length, enterOpacity, enterTranslate, reduceMotion]);
+  }, [chartType, buckets.length, morphOpacity, morphScale, reduceMotion]);
 
   if (buckets.length === 0) {
     return null;
@@ -70,87 +100,99 @@ export function FocusBarChart({
   const accent = colors.accentOnBg;
   const rawMax = Math.max(1800, ...buckets.map((b) => b.focusSeconds));
   const maxSeconds = getNiceMaxSeconds(rawMax);
-  const topPadding = 16;
+
+  // Equal left and right chart margins; y-axis labels sit cleanly above left gridline edge
+  const sideMargin = 16;
+  const topPadding = 22;
   const bottomPadding = 26;
-  const leftPadding = 44;
-  const rightPadding = 10;
-  const chartWidth = Math.max(100, width - leftPadding - rightPadding);
-  const chartHeight = Math.max(60, height - topPadding - bottomPadding);
+  const chartWidth = Math.max(120, width - sideMargin * 2);
+  const chartHeight = Math.max(64, height - topPadding - bottomPadding);
   const slotWidth = chartWidth / buckets.length;
   const barWidth = Math.max(3, Math.min(24, slotWidth * 0.56));
   const gridLines = [0, 0.5, 1];
 
-  const renderBarChart = () => (
-    <Svg width={width} height={height}>
-      {gridLines.map((ratio) => {
-        const y = topPadding + chartHeight * (1 - ratio);
-        const valLabel = ratio === 0 ? '0m' : formatHoursDecimal(maxSeconds * ratio);
-        return (
-          <React.Fragment key={ratio}>
-            <Line
-              x1={leftPadding}
-              y1={y}
-              x2={width - rightPadding}
-              y2={y}
-              stroke={colors.border}
-              strokeWidth={1}
-              strokeDasharray={ratio === 0 ? undefined : '3 3'}
-            />
+  const renderGridLines = () =>
+    gridLines.map((ratio) => {
+      const y = topPadding + chartHeight * (1 - ratio);
+      const valLabel = ratio === 0 ? '0m' : formatHoursDecimal(maxSeconds * ratio);
+      return (
+        <React.Fragment key={ratio}>
+          <Line
+            x1={sideMargin}
+            y1={y}
+            x2={width - sideMargin}
+            y2={y}
+            stroke={colors.border}
+            strokeWidth={1}
+            strokeDasharray={ratio === 0 ? undefined : '3 3'}
+          />
+          {ratio > 0 ? (
             <SvgText
-              x={leftPadding - 6}
-              y={y + 3}
-              fontSize={10}
+              x={sideMargin}
+              y={y - 5}
+              fontSize={9.5}
               fill={colors.textMuted}
-              textAnchor="end"
+              textAnchor="start"
             >
               {valLabel}
             </SvgText>
-          </React.Fragment>
-        );
-      })}
-      {buckets.map((bucket, idx) => {
-        const barHeight =
-          bucket.focusSeconds > 0
-            ? Math.max(4, (bucket.focusSeconds / maxSeconds) * chartHeight)
-            : 0;
-        const x = leftPadding + idx * slotWidth + (slotWidth - barWidth) / 2;
-        const y = topPadding + chartHeight - barHeight;
-        return (
-          <React.Fragment key={bucket.dateKey}>
-            {barHeight > 0 ? (
-              <Rect
-                x={x}
-                y={y}
-                width={barWidth}
-                height={barHeight}
-                rx={Math.min(5, barWidth / 2)}
-                fill={accent}
-                opacity={0.94}
-              />
-            ) : null}
-            {bucket.label ? (
-              <SvgText
-                x={x + barWidth / 2}
-                y={height - 6}
-                fontSize={10}
-                fill={colors.textSecondary}
-                textAnchor="middle"
-              >
-                {bucket.label}
-              </SvgText>
-            ) : null}
-          </React.Fragment>
-        );
-      })}
-    </Svg>
-  );
+          ) : null}
+        </React.Fragment>
+      );
+    });
+
+  const renderBarChart = () => {
+    const labelCandidates = buckets.map((bucket, idx) => {
+      const x = sideMargin + idx * slotWidth + slotWidth / 2;
+      return { x, label: bucket.label };
+    });
+    const safeLabels = buildNonCollidingLabels(labelCandidates);
+
+    return (
+      <Svg width={width} height={height}>
+        {renderGridLines()}
+        {buckets.map((bucket, idx) => {
+          const barHeight =
+            bucket.focusSeconds > 0
+              ? Math.max(4, (bucket.focusSeconds / maxSeconds) * chartHeight)
+              : 0;
+          const x = sideMargin + idx * slotWidth + (slotWidth - barWidth) / 2;
+          const y = topPadding + chartHeight - barHeight;
+          return barHeight > 0 ? (
+            <Rect
+              key={bucket.dateKey}
+              x={x}
+              y={y}
+              width={barWidth}
+              height={barHeight}
+              rx={Math.min(5, barWidth / 2)}
+              fill={accent}
+              opacity={0.94}
+            />
+          ) : null;
+        })}
+        {safeLabels.map((lbl, idx) => (
+          <SvgText
+            key={`${lbl.label}-${idx}`}
+            x={lbl.x}
+            y={height - 6}
+            fontSize={10}
+            fill={colors.textSecondary}
+            textAnchor="middle"
+          >
+            {lbl.label}
+          </SvgText>
+        ))}
+      </Svg>
+    );
+  };
 
   const renderLineChart = () => {
     const pts = buckets.map((b, idx) => {
       const x =
         buckets.length === 1
-          ? leftPadding + chartWidth / 2
-          : leftPadding + (idx / (buckets.length - 1)) * chartWidth;
+          ? sideMargin + chartWidth / 2
+          : sideMargin + (idx / (buckets.length - 1)) * chartWidth;
       const y = topPadding + chartHeight * (1 - b.focusSeconds / maxSeconds);
       return { x, y, b };
     });
@@ -164,6 +206,10 @@ export function FocusBarChart({
         ? `${lineD} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${pts[0].x.toFixed(1)} ${baseY.toFixed(1)} Z`
         : '';
 
+    const safeLabels = buildNonCollidingLabels(
+      pts.map((pt) => ({ x: pt.x, label: pt.b.label }))
+    );
+
     return (
       <Svg width={width} height={height}>
         <Defs>
@@ -172,32 +218,7 @@ export function FocusBarChart({
             <Stop offset="1" stopColor={accent} stopOpacity="0.0" />
           </LinearGradient>
         </Defs>
-        {gridLines.map((ratio) => {
-          const y = topPadding + chartHeight * (1 - ratio);
-          const valLabel = ratio === 0 ? '0m' : formatHoursDecimal(maxSeconds * ratio);
-          return (
-            <React.Fragment key={ratio}>
-              <Line
-                x1={leftPadding}
-                y1={y}
-                x2={width - rightPadding}
-                y2={y}
-                stroke={colors.border}
-                strokeWidth={1}
-                strokeDasharray={ratio === 0 ? undefined : '3 3'}
-              />
-              <SvgText
-                x={leftPadding - 6}
-                y={y + 3}
-                fontSize={10}
-                fill={colors.textMuted}
-                textAnchor="end"
-              >
-                {valLabel}
-              </SvgText>
-            </React.Fragment>
-          );
-        })}
+        {renderGridLines()}
         {areaD ? <Path d={areaD} fill="url(#lineAreaGrad)" /> : null}
         {lineD ? (
           <Path
@@ -209,28 +230,28 @@ export function FocusBarChart({
             strokeLinecap="round"
           />
         ) : null}
-        {pts.map((pt) => (
-          <React.Fragment key={pt.b.dateKey}>
-            {buckets.length <= 16 ? (
+        {buckets.length <= 16
+          ? pts.map((pt) => (
               <Circle
+                key={pt.b.dateKey}
                 cx={pt.x}
                 cy={pt.y}
                 r={pt.b.focusSeconds > 0 ? 4 : 2.5}
                 fill={pt.b.focusSeconds > 0 ? accent : colors.border}
               />
-            ) : null}
-            {pt.b.label ? (
-              <SvgText
-                x={pt.x}
-                y={height - 6}
-                fontSize={10}
-                fill={colors.textSecondary}
-                textAnchor="middle"
-              >
-                {pt.b.label}
-              </SvgText>
-            ) : null}
-          </React.Fragment>
+            ))
+          : null}
+        {safeLabels.map((lbl, idx) => (
+          <SvgText
+            key={`${lbl.label}-${idx}`}
+            x={lbl.x}
+            y={height - 6}
+            fontSize={10}
+            fill={colors.textSecondary}
+            textAnchor="middle"
+          >
+            {lbl.label}
+          </SvgText>
         ))}
       </Svg>
     );
@@ -240,12 +261,12 @@ export function FocusBarChart({
     const cols = Math.min(buckets.length, 7);
     const rows = Math.ceil(buckets.length / cols);
     const gap = 6;
-    const availW = Math.max(120, width - 24);
+    const availW = Math.max(120, width - sideMargin * 2);
     const cellSize = Math.min(34, Math.floor((availW - gap * (cols - 1)) / cols));
     const maxSec = Math.max(1800, ...buckets.map((b) => b.focusSeconds));
 
     return (
-      <View style={styles.heatmapWrap}>
+      <View style={[styles.heatmapWrap, { paddingHorizontal: sideMargin }]}>
         <View style={[styles.heatmapGrid, { gap }]}>
           {Array.from({ length: rows }).map((_, rIdx) => (
             <View key={rIdx} style={[styles.heatmapRow, { gap }]}>
@@ -309,8 +330,8 @@ export function FocusBarChart({
       style={[
         styles.chartContainer,
         {
-          opacity: enterOpacity,
-          transform: [{ translateY: enterTranslate }],
+          opacity: morphOpacity,
+          transform: [{ scale: morphScale }],
         },
       ]}
     >
@@ -327,7 +348,7 @@ const styles = StyleSheet.create({
   chartContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
+    paddingVertical: 4,
   },
   heatmapWrap: {
     width: '100%',

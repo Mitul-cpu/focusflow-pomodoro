@@ -197,8 +197,12 @@ export function computeMonthlyAnalytics(
     if (dayFocus.length > 0 && day <= daysElapsed) {
       activeDays += 1;
     }
+    const isEdgeOrStep =
+      day === 1 ||
+      day === daysInMonth ||
+      (day % 5 === 0 && daysInMonth - day >= 2);
     buckets.push({
-      label: day === 1 || day % 5 === 0 || day === daysInMonth ? String(day) : '',
+      label: isEdgeOrStep ? String(day) : '',
       dateKey: getLocalDateKey(dayStart),
       focusSeconds,
       sessionsCount: dayFocus.length,

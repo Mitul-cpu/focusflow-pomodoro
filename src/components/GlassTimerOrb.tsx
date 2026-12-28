@@ -53,7 +53,7 @@ export function GlassTimerOrb({
 
   const mainFontSize = size < 210 ? 40 : size < 245 ? 48 : 56;
   const mainText = mode === 'stopwatch' ? swParts.hhmm : countdown.hhmm;
-  const subText = mode === 'stopwatch' ? swParts.sscc : showSeconds ? countdown.seconds : null;
+  const subText = mode === 'stopwatch' ? swParts.ssd : showSeconds ? countdown.seconds : null;
 
   return (
     <View

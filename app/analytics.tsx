@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   FlatList,
   LayoutChangeEvent,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,11 +13,12 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Clock, Search, X } from 'lucide-react-native';
+import { ArrowLeft, CheckCircle2, Clock, Search, StopCircle, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusBarChart } from '@/components/AnalyticsCharts';
 import { CircularProgress } from '@/components/CircularProgress';
 import { DateRangeModal } from '@/components/DateRangeModal';
+import { DropdownOption, GlassDropdown } from '@/components/GlassDropdown';
 import { GlassSheet } from '@/components/GlassSheet';
 import { SessionDetailModal } from '@/components/SessionDetailModal';
 import { useApp } from '@/context/AppContext';
@@ -41,7 +43,7 @@ import {
   getStartOfLocalDay,
 } from '@/utils/date';
 
-const TIMEFRAMES: Array<{ key: Timeframe; label: string }> = [
+const TIMEFRAME_OPTIONS: Array<DropdownOption<Timeframe>> = [
   { key: 'day', label: 'Day' },
   { key: 'week', label: 'Week' },
   { key: 'month', label: 'Month' },
@@ -49,20 +51,23 @@ const TIMEFRAMES: Array<{ key: Timeframe; label: string }> = [
   { key: 'custom', label: 'Custom' },
 ];
 
-const CHART_TYPES: Array<{ key: ChartType; label: string }> = [
+const CHART_TYPE_OPTIONS: Array<DropdownOption<ChartType>> = [
   { key: 'bar', label: 'Bar' },
   { key: 'line', label: 'Line' },
   { key: 'heatmap', label: 'Heatmap' },
 ];
 
-type DateFilter = 'all' | 'today' | '7d' | '30d';
+type DateFilter = 'all' | 'today' | '7d' | '30d' | 'custom';
 
-const DATE_FILTERS: Array<{ key: DateFilter; label: string }> = [
-  { key: 'all', label: 'All' },
+const DATE_FILTER_OPTIONS: Array<DropdownOption<DateFilter>> = [
+  { key: 'all', label: 'All time' },
   { key: 'today', label: 'Today' },
   { key: '7d', label: '7 Days' },
   { key: '30d', label: '30 Days' },
+  { key: 'custom', label: 'Custom' },
 ];
+
+const EDGE_GUARD_PX = 24;
 
 export default function AnalyticsAndHistoryScreen() {
   const router = useRouter();
@@ -76,13 +81,33 @@ export default function AnalyticsAndHistoryScreen() {
   const [sectionTab, setSectionTab] = useState<'analytics' | 'history'>('analytics');
   const [tabBarWidth, setTabBarWidth] = useState(width - 40);
   const tabIndicatorX = useRef(new Animated.Value(0)).current;
+  const pagerX = useRef(new Animated.Value(0)).current;
+
+  const sectionTabRef = useRef<'analytics' | 'history'>('analytics');
+  sectionTabRef.current = sectionTab;
+  const widthRef = useRef(width);
+  widthRef.current = width;
+  const reduceRef = useRef(reduceMotion);
+  reduceRef.current = reduceMotion;
 
   const [timeframe, setTimeframe] = useState<Timeframe>('week');
-  const [customModalOpen, setCustomModalOpen] = useState(false);
+  const [customModalTarget, setCustomModalTarget] = useState<'analytics' | 'history' | null>(
+    null
+  );
   const [customRange, setCustomRange] = useState<{ startMs: number; endMs: number }>(() => {
     const todayStart = getStartOfLocalDay(Date.now());
     return {
       startMs: getStartOfLocalDay(addDays(todayStart, -6)),
+      endMs: todayStart + 86399999,
+    };
+  });
+  const [historyCustomRange, setHistoryCustomRange] = useState<{
+    startMs: number;
+    endMs: number;
+  }>(() => {
+    const todayStart = getStartOfLocalDay(Date.now());
+    return {
+      startMs: getStartOfLocalDay(addDays(todayStart, -13)),
       endMs: todayStart + 86399999,
     };
   });
@@ -96,19 +121,81 @@ export default function AnalyticsAndHistoryScreen() {
 
   const chartType: ChartType = settings.chartType ?? 'bar';
 
+  const tabBarWidthRef = useRef(tabBarWidth);
+  tabBarWidthRef.current = tabBarWidth;
+
+  const switchTab = useCallback(
+    (tab: 'analytics' | 'history') => {
+      sectionTabRef.current = tab;
+      setSectionTab(tab);
+      const targetPagerX = tab === 'analytics' ? 0 : -widthRef.current;
+      const targetIndX = tab === 'analytics' ? 0 : tabBarWidthRef.current / 2;
+      if (reduceRef.current) {
+        pagerX.setValue(targetPagerX);
+        tabIndicatorX.setValue(targetIndX);
+        return;
+      }
+      Animated.parallel([
+        Animated.spring(pagerX, {
+          toValue: targetPagerX,
+          tension: 230,
+          friction: 26,
+          useNativeDriver: true,
+        }),
+        Animated.spring(tabIndicatorX, {
+          toValue: targetIndX,
+          tension: 260,
+          friction: 24,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    },
+    [pagerX, tabIndicatorX]
+  );
+
+  const switchTabRef = useRef(switchTab);
+  switchTabRef.current = switchTab;
+
   useEffect(() => {
-    const targetX = sectionTab === 'analytics' ? 0 : tabBarWidth / 2;
-    if (reduceMotion) {
-      tabIndicatorX.setValue(targetX);
-      return;
-    }
-    Animated.spring(tabIndicatorX, {
-      toValue: targetX,
-      tension: 260,
-      friction: 24,
-      useNativeDriver: true,
-    }).start();
-  }, [sectionTab, tabBarWidth, tabIndicatorX, reduceMotion]);
+    pagerX.setValue(sectionTabRef.current === 'analytics' ? 0 : -width);
+    tabIndicatorX.setValue(sectionTabRef.current === 'analytics' ? 0 : tabBarWidth / 2);
+  }, [width, tabBarWidth, pagerX, tabIndicatorX]);
+
+  // Swipe left/right to switch between Analytics and History (leaves edge Back free)
+  const swipePan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (evt, g) => {
+        const x0 = evt.nativeEvent.pageX;
+        const w = widthRef.current;
+        if (x0 < EDGE_GUARD_PX || x0 > w - EDGE_GUARD_PX) return false;
+        return Math.abs(g.dx) > 16 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4;
+      },
+      onPanResponderTerminationRequest: () => true,
+      onPanResponderMove: (_, g) => {
+        const w = widthRef.current;
+        const base = sectionTabRef.current === 'analytics' ? 0 : -w;
+        const nextX = Math.max(-w * 1.04, Math.min(w * 0.04, base + g.dx));
+        pagerX.setValue(nextX);
+        const progress = Math.max(0, Math.min(1, -nextX / w));
+        tabIndicatorX.setValue(progress * (tabBarWidthRef.current / 2));
+      },
+      onPanResponderRelease: (_, g) => {
+        const w = widthRef.current;
+        const threshold = w * 0.22;
+        if (sectionTabRef.current === 'analytics') {
+          if (g.dx < -threshold || g.vx < -0.55) switchTabRef.current('history');
+          else switchTabRef.current('analytics');
+        } else {
+          if (g.dx > threshold || g.vx > 0.55) switchTabRef.current('analytics');
+          else switchTabRef.current('history');
+        }
+      },
+      onPanResponderTerminate: () => {
+        switchTabRef.current(sectionTabRef.current);
+      },
+    })
+  ).current;
 
   const today = useMemo(() => computeTodayOverview(sessions), [sessions]);
   const weekly = useMemo(
@@ -137,7 +224,7 @@ export default function AnalyticsAndHistoryScreen() {
       totalSessions += dayFocus.length;
       const d = new Date(ds);
       const showLbl =
-        dayCount <= 10 || i === 0 || i === dayCount - 1 || i % Math.ceil(dayCount / 6) === 0;
+        dayCount <= 10 || i === 0 || i === dayCount - 1 || i % Math.ceil(dayCount / 5) === 0;
       buckets.push({
         label: showLbl ? `${d.getMonth() + 1}/${d.getDate()}` : '',
         dateKey: getLocalDateKey(ds),
@@ -178,6 +265,18 @@ export default function AnalyticsAndHistoryScreen() {
     [sessions, subjects]
   );
 
+  const tagDropdownOptions = useMemo<Array<DropdownOption<string>>>(
+    () => [
+      { key: 'all', label: 'All tags' },
+      ...subjects.map((s) => ({
+        key: s.id,
+        label: s.name,
+        colorDot: s.color,
+      })),
+    ],
+    [subjects]
+  );
+
   const filteredSessions = useMemo(() => {
     const now = Date.now();
     const q = searchQuery.trim().toLowerCase();
@@ -189,6 +288,13 @@ export default function AnalyticsAndHistoryScreen() {
         if (s.startTime < getStartOfLocalDay(addDays(now, -6))) return false;
       } else if (dateFilter === '30d') {
         if (s.startTime < getStartOfLocalDay(addDays(now, -29))) return false;
+      } else if (dateFilter === 'custom') {
+        if (
+          s.startTime < historyCustomRange.startMs ||
+          s.startTime > historyCustomRange.endMs
+        ) {
+          return false;
+        }
       }
 
       if (subjectFilter !== 'all') {
@@ -214,7 +320,7 @@ export default function AnalyticsAndHistoryScreen() {
 
       return true;
     });
-  }, [sessions, dateFilter, subjectFilter, searchQuery]);
+  }, [sessions, dateFilter, historyCustomRange, subjectFilter, searchQuery]);
 
   const goalTarget = Math.max(60, todayGoal.targetSeconds);
   const goalRemaining = Math.max(0, goalTarget - today.totalFocusSeconds);
@@ -227,7 +333,7 @@ export default function AnalyticsAndHistoryScreen() {
     1,
     today.totalBreakSeconds / Math.max(1800, today.totalFocusSeconds * 0.25)
   );
-  const chartWidth = Math.min(width - 72, 480);
+  const chartWidth = Math.min(width - 48, 480);
 
   const cardSurface = {
     backgroundColor: colors.card,
@@ -235,42 +341,9 @@ export default function AnalyticsAndHistoryScreen() {
     shadowColor: colors.shadowColor,
   };
 
-  const renderChartSwitcher = () => (
-    <View style={styles.chartTypeRow}>
-      {CHART_TYPES.map((ct) => {
-        const active = chartType === ct.key;
-        return (
-          <Pressable
-            key={ct.key}
-            onPress={() => void updateAppSettings({ chartType: ct.key })}
-            style={[
-              styles.chartTypeBtn,
-              {
-                backgroundColor: active ? colors.accentSoft : 'transparent',
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.chartTypeText,
-                {
-                  color: active ? colors.accentOnBg : colors.textSecondary,
-                  fontFamily: active ? 'Inter_700Bold' : 'Inter_500Medium',
-                },
-              ]}
-            >
-              {ct.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-
   const renderHistoryItem = ({ item }: { item: StudySession }) => {
     const isCompleted = item.status === 'completed';
-    const statusColor = isCompleted ? colors.success : colors.warning;
-    const statusBg = isCompleted ? colors.successSoft : colors.warningSoft;
+    const statusLabel = isCompleted ? 'Completed' : 'Stopped';
 
     const typeLabel =
       item.sessionType === 'focus'
@@ -308,11 +381,21 @@ export default function AnalyticsAndHistoryScreen() {
               {heading}
             </Text>
           </View>
-          <View style={[styles.statusChip, { backgroundColor: statusBg }]}>
-            <Text style={[styles.statusLabel, { color: statusColor }]}>
-              {isCompleted ? 'Completed' : 'Stopped'}
-            </Text>
-          </View>
+          {isCompleted ? (
+            <CheckCircle2
+              size={19}
+              strokeWidth={2}
+              color={colors.success}
+              accessibilityLabel={statusLabel}
+            />
+          ) : (
+            <StopCircle
+              size={19}
+              strokeWidth={2}
+              color={colors.warning}
+              accessibilityLabel={statusLabel}
+            />
+          )}
         </View>
         <View style={styles.sessionBottom}>
           <Text
@@ -367,7 +450,7 @@ export default function AnalyticsAndHistoryScreen() {
           return (
             <Pressable
               key={tab}
-              onPress={() => setSectionTab(tab)}
+              onPress={() => switchTab(tab)}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               style={styles.textTabBtn}
@@ -399,616 +482,547 @@ export default function AnalyticsAndHistoryScreen() {
         />
       </View>
 
-      {sectionTab === 'analytics' ? (
-        <ScrollView
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: Math.max(32, insets.bottom + 24) },
+      {/* Swipeable 2-page container (Analytics <-> History) */}
+      <View style={styles.swipeHost} {...swipePan.panHandlers}>
+        <Animated.View
+          style={[
+            styles.pagerTrack,
+            {
+              width: width * 2,
+              transform: [{ translateX: pagerX }],
+            },
           ]}
-          showsVerticalScrollIndicator={false}
         >
-          {/* Timeframe Switcher (includes Custom) */}
+          {/* ANALYTICS PAGE */}
           <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.timeframeRow}
+            style={{ width }}
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: Math.max(32, insets.bottom + 24) },
+            ]}
+            showsVerticalScrollIndicator={false}
           >
-            {TIMEFRAMES.map((tf) => {
-              const active = timeframe === tf.key;
-              return (
-                <Pressable
-                  key={tf.key}
-                  onPress={() => {
-                    if (tf.key === 'custom') {
-                      setTimeframe('custom');
-                      setCustomModalOpen(true);
-                    } else {
-                      setTimeframe(tf.key);
+            {/* Dropdown Controls Row: Range + Chart Type (hidden on Day) */}
+            <View style={styles.dropdownRow}>
+              <View style={styles.dropdownCol}>
+                <GlassDropdown
+                  options={TIMEFRAME_OPTIONS}
+                  value={timeframe}
+                  displayLabel={
+                    timeframe === 'custom'
+                      ? `${new Date(customRange.startMs).getMonth() + 1}/${new Date(customRange.startMs).getDate()} – ${new Date(customRange.endMs).getMonth() + 1}/${new Date(customRange.endMs).getDate()}`
+                      : undefined
+                  }
+                  onSelect={(next) => {
+                    setTimeframe(next);
+                    if (next === 'custom') {
+                      setCustomModalTarget('analytics');
                     }
                   }}
-                  style={[
-                    styles.tfPill,
-                    {
-                      backgroundColor: active ? colors.accent : colors.card,
-                      borderColor: active ? colors.accent : colors.glassBorder,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.tfText,
-                      {
-                        color: active ? colors.accentText : colors.textSecondary,
-                        fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
-                      },
-                    ]}
-                  >
-                    {tf.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          {timeframe === 'day' ? (
-            <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-                Today&apos;s overview
-              </Text>
-              <View style={styles.grid}>
-                <View style={[styles.metricCard, cardSurface]}>
-                  <CircularProgress
-                    size={54}
-                    strokeWidth={5}
-                    progress={goalRatio}
-                    trackColor={colors.elevatedCard}
-                    progressColor={colors.accentOnBg}
-                  >
-                    <Text style={[styles.ringPct, { color: colors.textPrimary }]}>
-                      {goalPct}%
-                    </Text>
-                  </CircularProgress>
-                  <View style={styles.metricTextWrap}>
-                    <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
-                      {today.totalFocusSeconds > 0
-                        ? formatDuration(today.totalFocusSeconds)
-                        : '0m'}
-                    </Text>
-                    <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
-                      Focus time
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={[styles.metricCard, cardSurface]}>
-                  <CircularProgress
-                    size={54}
-                    strokeWidth={5}
-                    progress={sessionsRatio}
-                    trackColor={colors.elevatedCard}
-                    progressColor={colors.success}
-                  >
-                    <Text style={[styles.ringPct, { color: colors.textPrimary }]}>
-                      {today.completedFocusSessions}
-                    </Text>
-                  </CircularProgress>
-                  <View style={styles.metricTextWrap}>
-                    <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
-                      {today.completedFocusSessions}
-                    </Text>
-                    <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
-                      Completed
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={[styles.metricCard, cardSurface]}>
-                  <CircularProgress
-                    size={54}
-                    strokeWidth={5}
-                    progress={avgRatio}
-                    trackColor={colors.elevatedCard}
-                    progressColor={colors.accentOnBg}
-                  >
-                    <Text style={[styles.ringPct, { color: colors.textPrimary }]}>
-                      {Math.round(avgRatio * 100)}%
-                    </Text>
-                  </CircularProgress>
-                  <View style={styles.metricTextWrap}>
-                    <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
-                      {today.averageSessionSeconds > 0
-                        ? formatDuration(today.averageSessionSeconds)
-                        : '0m'}
-                    </Text>
-                    <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
-                      Avg session
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={[styles.metricCard, cardSurface]}>
-                  <CircularProgress
-                    size={54}
-                    strokeWidth={5}
-                    progress={breaksRatio}
-                    trackColor={colors.elevatedCard}
-                    progressColor={colors.warning}
-                  >
-                    <Text style={[styles.ringPct, { color: colors.textPrimary }]}>
-                      {Math.round(breaksRatio * 100)}%
-                    </Text>
-                  </CircularProgress>
-                  <View style={styles.metricTextWrap}>
-                    <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
-                      {today.totalBreakSeconds > 0
-                        ? formatDuration(today.totalBreakSeconds)
-                        : '0m'}
-                    </Text>
-                    <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
-                      Breaks
-                    </Text>
-                  </View>
-                </View>
+                  accessibilityLabel="Select timeframe"
+                />
               </View>
 
-              <View style={[styles.card, cardSurface, { marginTop: 12 }]}>
-                <View style={styles.cardHeaderRow}>
-                  <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
-                    Daily goal
-                  </Text>
-                  <Text style={[styles.cardBadge, { color: colors.accentOnBg }]}>
-                    {goalPct}%
-                  </Text>
-                </View>
-                <View style={[styles.progressTrack, { backgroundColor: colors.elevatedCard }]}>
-                  <View
-                    style={[
-                      styles.progressFill,
-                      { width: `${goalPct}%`, backgroundColor: colors.accentOnBg },
-                    ]}
+              {timeframe !== 'day' ? (
+                <View style={styles.dropdownCol}>
+                  <GlassDropdown
+                    options={CHART_TYPE_OPTIONS}
+                    value={chartType}
+                    onSelect={(ct) => void updateAppSettings({ chartType: ct })}
+                    accessibilityLabel="Select chart type"
                   />
                 </View>
-                <View style={styles.goalDetailsRow}>
-                  <Text style={[styles.goalDetailText, { color: colors.textSecondary }]}>
-                    Target: {formatDuration(goalTarget)}
-                  </Text>
-                  <Text style={[styles.goalDetailText, { color: colors.textSecondary }]}>
-                    Remaining: {formatDuration(goalRemaining)}
-                  </Text>
+              ) : null}
+            </View>
+
+            {timeframe === 'day' ? (
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
+                  Today&apos;s overview
+                </Text>
+                <View style={styles.grid}>
+                  <View style={[styles.metricCard, cardSurface]}>
+                    <CircularProgress
+                      size={54}
+                      strokeWidth={5}
+                      progress={goalRatio}
+                      trackColor={colors.elevatedCard}
+                      progressColor={colors.accentOnBg}
+                    >
+                      <Text style={[styles.ringPct, { color: colors.textPrimary }]}>
+                        {goalPct}%
+                      </Text>
+                    </CircularProgress>
+                    <View style={styles.metricTextWrap}>
+                      <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
+                        {today.totalFocusSeconds > 0
+                          ? formatDuration(today.totalFocusSeconds)
+                          : '0m'}
+                      </Text>
+                      <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
+                        Focus time
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={[styles.metricCard, cardSurface]}>
+                    <CircularProgress
+                      size={54}
+                      strokeWidth={5}
+                      progress={sessionsRatio}
+                      trackColor={colors.elevatedCard}
+                      progressColor={colors.success}
+                    >
+                      <Text style={[styles.ringPct, { color: colors.textPrimary }]}>
+                        {today.completedFocusSessions}
+                      </Text>
+                    </CircularProgress>
+                    <View style={styles.metricTextWrap}>
+                      <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
+                        {today.completedFocusSessions}
+                      </Text>
+                      <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
+                        Completed
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={[styles.metricCard, cardSurface]}>
+                    <CircularProgress
+                      size={54}
+                      strokeWidth={5}
+                      progress={avgRatio}
+                      trackColor={colors.elevatedCard}
+                      progressColor={colors.accentOnBg}
+                    >
+                      <Text style={[styles.ringPct, { color: colors.textPrimary }]}>
+                        {Math.round(avgRatio * 100)}%
+                      </Text>
+                    </CircularProgress>
+                    <View style={styles.metricTextWrap}>
+                      <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
+                        {today.averageSessionSeconds > 0
+                          ? formatDuration(today.averageSessionSeconds)
+                          : '0m'}
+                      </Text>
+                      <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
+                        Avg session
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={[styles.metricCard, cardSurface]}>
+                    <CircularProgress
+                      size={54}
+                      strokeWidth={5}
+                      progress={breaksRatio}
+                      trackColor={colors.elevatedCard}
+                      progressColor={colors.warning}
+                    >
+                      <Text style={[styles.ringPct, { color: colors.textPrimary }]}>
+                        {Math.round(breaksRatio * 100)}%
+                      </Text>
+                    </CircularProgress>
+                    <View style={styles.metricTextWrap}>
+                      <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
+                        {today.totalBreakSeconds > 0
+                          ? formatDuration(today.totalBreakSeconds)
+                          : '0m'}
+                      </Text>
+                      <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
+                        Breaks
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={[styles.card, cardSurface, { marginTop: 12 }]}>
+                  <View style={styles.cardHeaderRow}>
+                    <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
+                      Daily goal
+                    </Text>
+                    <Text style={[styles.cardBadge, { color: colors.accentOnBg }]}>
+                      {goalPct}%
+                    </Text>
+                  </View>
+                  <View style={[styles.progressTrack, { backgroundColor: colors.elevatedCard }]}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${goalPct}%`, backgroundColor: colors.accentOnBg },
+                      ]}
+                    />
+                  </View>
+                  <View style={styles.goalDetailsRow}>
+                    <Text style={[styles.goalDetailText, { color: colors.textSecondary }]}>
+                      Target: {formatDuration(goalTarget)}
+                    </Text>
+                    <Text style={[styles.goalDetailText, { color: colors.textSecondary }]}>
+                      Remaining: {formatDuration(goalRemaining)}
+                    </Text>
+                  </View>
                 </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
 
-          {timeframe === 'week' ? (
-            <View style={styles.section}>
-              <View style={styles.sectionHeaderRow}>
-                <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+            {timeframe === 'week' ? (
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                   Weekly focus
                 </Text>
-                {renderChartSwitcher()}
-              </View>
-              <View style={[styles.card, cardSurface]}>
-                <FocusBarChart
-                  buckets={weekly.buckets}
-                  chartType={chartType}
-                  width={chartWidth}
-                />
-                <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {formatHoursDecimal(weekly.totalFocusSeconds)}
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Total weekly
-                    </Text>
-                  </View>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {weekly.mostProductiveDayLabel ?? '—'}
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Best day
-                    </Text>
-                  </View>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {weekly.dailyAverageSeconds > 0
-                        ? formatDuration(weekly.dailyAverageSeconds)
-                        : '0m'}
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Daily average
-                    </Text>
+                <View style={[styles.card, styles.chartCard, cardSurface]}>
+                  <FocusBarChart
+                    buckets={weekly.buckets}
+                    chartType={chartType}
+                    width={chartWidth}
+                  />
+                  <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {formatHoursDecimal(weekly.totalFocusSeconds)}
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Total weekly
+                      </Text>
+                    </View>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {weekly.mostProductiveDayLabel ?? '—'}
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Best day
+                      </Text>
+                    </View>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {weekly.dailyAverageSeconds > 0
+                          ? formatDuration(weekly.dailyAverageSeconds)
+                          : '0m'}
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Daily average
+                      </Text>
+                    </View>
                   </View>
                 </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
 
-          {timeframe === 'month' ? (
-            <View style={styles.section}>
-              <View style={styles.sectionHeaderRow}>
-                <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+            {timeframe === 'month' ? (
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                   Monthly focus
                 </Text>
-                {renderChartSwitcher()}
-              </View>
-              <View style={[styles.card, cardSurface]}>
-                <FocusBarChart
-                  buckets={monthly.buckets}
-                  chartType={chartType}
-                  width={chartWidth}
-                />
-                <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {formatHoursDecimal(monthly.totalFocusSeconds)}
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Total month
-                    </Text>
-                  </View>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {monthly.completedSessions}
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Sessions
-                    </Text>
-                  </View>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {monthly.consistencyPercent}%
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Consistency
-                    </Text>
+                <View style={[styles.card, styles.chartCard, cardSurface]}>
+                  <FocusBarChart
+                    buckets={monthly.buckets}
+                    chartType={chartType}
+                    width={chartWidth}
+                  />
+                  <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {formatHoursDecimal(monthly.totalFocusSeconds)}
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Total month
+                      </Text>
+                    </View>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {monthly.completedSessions}
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Sessions
+                      </Text>
+                    </View>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {monthly.consistencyPercent}%
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Consistency
+                      </Text>
+                    </View>
                   </View>
                 </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
 
-          {timeframe === 'year' ? (
-            <View style={styles.section}>
-              <View style={styles.sectionHeaderRow}>
-                <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+            {timeframe === 'year' ? (
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                   Yearly focus
                 </Text>
-                {renderChartSwitcher()}
-              </View>
-              <View style={[styles.card, cardSurface]}>
-                <FocusBarChart
-                  buckets={yearly.buckets}
-                  chartType={chartType}
-                  width={chartWidth}
-                />
-                <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {formatHoursDecimal(yearly.totalFocusSeconds)}
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Total year
-                    </Text>
-                  </View>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {yearly.mostProductiveMonthLabel ?? '—'}
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Top month
-                    </Text>
-                  </View>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {formatHoursDecimal(yearly.monthlyAverageSeconds)}
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Monthly average
-                    </Text>
+                <View style={[styles.card, styles.chartCard, cardSurface]}>
+                  <FocusBarChart
+                    buckets={yearly.buckets}
+                    chartType={chartType}
+                    width={chartWidth}
+                  />
+                  <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {formatHoursDecimal(yearly.totalFocusSeconds)}
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Total year
+                      </Text>
+                    </View>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {yearly.mostProductiveMonthLabel ?? '—'}
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Top month
+                      </Text>
+                    </View>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {formatHoursDecimal(yearly.monthlyAverageSeconds)}
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Monthly average
+                      </Text>
+                    </View>
                   </View>
                 </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
 
-          {timeframe === 'custom' ? (
-            <View style={styles.section}>
-              <View style={styles.sectionHeaderRow}>
-                <Pressable onPress={() => setCustomModalOpen(true)}>
-                  <Text style={[styles.sectionTitle, { color: colors.accentOnBg, marginBottom: 0 }]}>
+            {timeframe === 'custom' ? (
+              <View style={styles.section}>
+                <Pressable onPress={() => setCustomModalTarget('analytics')}>
+                  <Text style={[styles.sectionTitle, { color: colors.accentOnBg }]}>
                     {formatDateLabel(customRange.startMs)} – {formatDateLabel(customRange.endMs)}
                   </Text>
                 </Pressable>
-                {renderChartSwitcher()}
-              </View>
-              <View style={[styles.card, cardSurface]}>
-                <FocusBarChart
-                  buckets={customAnalytics.buckets}
-                  chartType={chartType}
-                  width={chartWidth}
-                />
-                <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {formatHoursDecimal(customAnalytics.totalFocusSeconds)}
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Total range
-                    </Text>
-                  </View>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {customAnalytics.totalSessions}
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Sessions
-                    </Text>
-                  </View>
-                  <View style={styles.summaryCol}>
-                    <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
-                      {customAnalytics.dailyAverageSeconds > 0
-                        ? formatDuration(customAnalytics.dailyAverageSeconds)
-                        : '0m'}
-                    </Text>
-                    <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
-                      Daily average
-                    </Text>
+                <View style={[styles.card, styles.chartCard, cardSurface]}>
+                  <FocusBarChart
+                    buckets={customAnalytics.buckets}
+                    chartType={chartType}
+                    width={chartWidth}
+                  />
+                  <View style={[styles.summaryStrip, { borderTopColor: colors.divider }]}>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {formatHoursDecimal(customAnalytics.totalFocusSeconds)}
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Total range
+                      </Text>
+                    </View>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {customAnalytics.totalSessions}
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Sessions
+                      </Text>
+                    </View>
+                    <View style={styles.summaryCol}>
+                      <Text style={[styles.summaryVal, { color: colors.textPrimary }]}>
+                        {customAnalytics.dailyAverageSeconds > 0
+                          ? formatDuration(customAnalytics.dailyAverageSeconds)
+                          : '0m'}
+                      </Text>
+                      <Text style={[styles.summaryLbl, { color: colors.textSecondary }]}>
+                        Daily average
+                      </Text>
+                    </View>
                   </View>
                 </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
 
-          {/* Tag Breakdown with real tag colors */}
-          <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-              Subject breakdown
-            </Text>
-            <View style={[styles.card, cardSurface]}>
-              {studiedSubjects.length === 0 ? (
-                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                  Complete a focus session to see subject analytics for this period.
-                </Text>
-              ) : (
-                <View style={styles.subjectBarsList}>
-                  {studiedSubjects.map((st, idx) => {
-                    const allTime = allTimeSubjectStats.find(
-                      (a) => a.name === st.name && a.subjectId === st.subjectId
-                    );
-                    const isLast = idx === studiedSubjects.length - 1;
-                    const barColor = st.color || colors.accentOnBg;
-                    return (
-                      <Pressable
-                        key={`${st.subjectId ?? st.name}`}
-                        onPress={() => setSelectedSubjectStat(allTime ?? st)}
-                        style={({ pressed }) => [
-                          styles.subjectBarRow,
-                          !isLast && {
-                            borderBottomWidth: StyleSheet.hairlineWidth,
-                            borderBottomColor: colors.divider,
-                            paddingBottom: 12,
-                          },
-                          { opacity: pressed ? 0.7 : 1 },
-                        ]}
-                      >
-                        <View style={styles.subjectBarHeader}>
-                          <View style={styles.subjectNameWrap}>
-                            <View
-                              style={[styles.tagDot, { backgroundColor: barColor }]}
-                            />
-                            <Text
-                              style={[styles.subjectName, { color: colors.textPrimary }]}
-                              numberOfLines={1}
-                            >
-                              {st.name}
-                            </Text>
-                          </View>
-                          <Text
-                            style={[styles.subjectTime, { color: colors.textSecondary }]}
-                          >
-                            {formatDuration(st.totalSeconds)} ({st.percentage}%)
-                          </Text>
-                        </View>
-                        <View
-                          style={[
-                            styles.subjectTrack,
-                            { backgroundColor: colors.elevatedCard },
+            {/* Tag Breakdown */}
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
+                Subject breakdown
+              </Text>
+              <View style={[styles.card, cardSurface]}>
+                {studiedSubjects.length === 0 ? (
+                  <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                    Complete a focus session to see subject analytics for this period.
+                  </Text>
+                ) : (
+                  <View style={styles.subjectBarsList}>
+                    {studiedSubjects.map((st, idx) => {
+                      const allTime = allTimeSubjectStats.find(
+                        (a) => a.name === st.name && a.subjectId === st.subjectId
+                      );
+                      const isLast = idx === studiedSubjects.length - 1;
+                      const barColor = st.color || colors.accentOnBg;
+                      return (
+                        <Pressable
+                          key={`${st.subjectId ?? st.name}`}
+                          onPress={() => setSelectedSubjectStat(allTime ?? st)}
+                          style={({ pressed }) => [
+                            styles.subjectBarRow,
+                            !isLast && {
+                              borderBottomWidth: StyleSheet.hairlineWidth,
+                              borderBottomColor: colors.divider,
+                              paddingBottom: 12,
+                            },
+                            { opacity: pressed ? 0.7 : 1 },
                           ]}
                         >
+                          <View style={styles.subjectBarHeader}>
+                            <View style={styles.subjectNameWrap}>
+                              <View
+                                style={[styles.tagDot, { backgroundColor: barColor }]}
+                              />
+                              <Text
+                                style={[styles.subjectName, { color: colors.textPrimary }]}
+                                numberOfLines={1}
+                              >
+                                {st.name}
+                              </Text>
+                            </View>
+                            <Text
+                              style={[styles.subjectTime, { color: colors.textSecondary }]}
+                            >
+                              {formatDuration(st.totalSeconds)} ({st.percentage}%)
+                            </Text>
+                          </View>
                           <View
                             style={[
-                              styles.subjectFill,
-                              {
-                                width: `${Math.max(4, st.percentage)}%`,
-                                backgroundColor: barColor,
-                              },
+                              styles.subjectTrack,
+                              { backgroundColor: colors.elevatedCard },
                             ]}
-                          />
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              )}
+                          >
+                            <View
+                              style={[
+                                styles.subjectFill,
+                                {
+                                  width: `${Math.max(4, st.percentage)}%`,
+                                  backgroundColor: barColor,
+                                },
+                              ]}
+                            />
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
             </View>
-          </View>
-        </ScrollView>
-      ) : (
-        <View style={styles.historyContainer}>
-          {/* Search Bar */}
-          <View style={[styles.searchBox, cardSurface]}>
-            <Search size={18} strokeWidth={1.8} color={colors.textSecondary} />
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Search title, tag, status, or date"
-              placeholderTextColor={colors.textSecondary}
-              style={[styles.searchInput, { color: colors.textPrimary }]}
-            />
-            {searchQuery ? (
-              <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
-                <X size={18} strokeWidth={1.8} color={colors.textSecondary} />
-              </Pressable>
-            ) : null}
-          </View>
-
-          {/* Date Filters (one single row) */}
-          <View style={styles.dateFilterRow}>
-            {DATE_FILTERS.map((df) => {
-              const active = dateFilter === df.key;
-              return (
-                <Pressable
-                  key={df.key}
-                  onPress={() => setDateFilter(df.key)}
-                  style={[
-                    styles.dateFilterTab,
-                    {
-                      backgroundColor: active ? colors.accent : colors.card,
-                      borderColor: active ? colors.accent : colors.glassBorder,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterTabText,
-                      {
-                        color: active ? colors.accentText : colors.textSecondary,
-                        fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
-                      },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {df.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {/* Tag Chips (one horizontally scrolling row) */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.tagScroll}
-            contentContainerStyle={styles.tagScrollContent}
-          >
-            <Pressable
-              onPress={() => setSubjectFilter('all')}
-              style={[
-                styles.filterTab,
-                {
-                  backgroundColor:
-                    subjectFilter === 'all' ? colors.accent : colors.card,
-                  borderColor:
-                    subjectFilter === 'all' ? colors.accent : colors.glassBorder,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterTabText,
-                  {
-                    color: subjectFilter === 'all' ? colors.accentText : colors.textSecondary,
-                    fontFamily:
-                      subjectFilter === 'all' ? 'Inter_600SemiBold' : 'Inter_500Medium',
-                  },
-                ]}
-              >
-                All tags
-              </Text>
-            </Pressable>
-
-            {subjects.map((subj) => {
-              const active = subjectFilter === subj.id;
-              return (
-                <Pressable
-                  key={subj.id}
-                  onPress={() => setSubjectFilter(active ? 'all' : subj.id)}
-                  style={[
-                    styles.filterTab,
-                    {
-                      backgroundColor: active ? colors.accent : colors.card,
-                      borderColor: active ? colors.accent : colors.glassBorder,
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.chipDot,
-                      { backgroundColor: active ? colors.accentText : subj.color },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.filterTabText,
-                      {
-                        color: active ? colors.accentText : colors.textSecondary,
-                        fontFamily: active ? 'Inter_600SemiBold' : 'Inter_500Medium',
-                      },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {subj.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
           </ScrollView>
 
-          <Text style={[styles.countLabel, { color: colors.textSecondary }]}>
-            {filteredSessions.length}{' '}
-            {filteredSessions.length === 1 ? 'record' : 'records'}
-          </Text>
+          {/* HISTORY PAGE */}
+          <View style={[styles.historyContainer, { width }]}>
+            <View style={[styles.searchBox, cardSurface]}>
+              <Search size={18} strokeWidth={1.8} color={colors.textSecondary} />
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search title, tag, status, or date"
+                placeholderTextColor={colors.textSecondary}
+                style={[styles.searchInput, { color: colors.textPrimary }]}
+              />
+              {searchQuery ? (
+                <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+                  <X size={18} strokeWidth={1.8} color={colors.textSecondary} />
+                </Pressable>
+              ) : null}
+            </View>
 
-          <FlatList
-            data={filteredSessions}
-            keyExtractor={(item) => item.id}
-            renderItem={renderHistoryItem}
-            style={[styles.historyList, cardSurface]}
-            contentContainerStyle={{ flexGrow: 1 }}
-            showsVerticalScrollIndicator={false}
-            ListEmptyComponent={
-              <View style={styles.emptyState}>
-                <Clock size={30} color={colors.textSecondary} strokeWidth={1.6} />
-                <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
-                  {sessions.length === 0
-                    ? 'No study sessions yet'
-                    : 'No matching sessions'}
-                </Text>
-                <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
-                  {sessions.length === 0
-                    ? 'Start a focus session to record your study history.'
-                    : 'Try adjusting your date, tag, or search filters.'}
-                </Text>
-                {sessions.length > 0 ? (
-                  <Pressable
-                    onPress={() => {
-                      setDateFilter('all');
-                      setSubjectFilter('all');
-                      setSearchQuery('');
-                    }}
-                    style={[styles.clearFiltersBtn, { backgroundColor: colors.accent }]}
-                  >
-                    <Text style={[styles.clearFiltersText, { color: colors.accentText }]}>
-                      Clear filters
-                    </Text>
-                  </Pressable>
-                ) : null}
+            {/* Two Glass Dropdowns: Time Span & Tag */}
+            <View style={styles.dropdownRow}>
+              <View style={styles.dropdownCol}>
+                <GlassDropdown
+                  options={DATE_FILTER_OPTIONS}
+                  value={dateFilter}
+                  displayLabel={
+                    dateFilter === 'custom'
+                      ? `${new Date(historyCustomRange.startMs).getMonth() + 1}/${new Date(historyCustomRange.startMs).getDate()} – ${new Date(historyCustomRange.endMs).getMonth() + 1}/${new Date(historyCustomRange.endMs).getDate()}`
+                      : undefined
+                  }
+                  onSelect={(next) => {
+                    setDateFilter(next);
+                    if (next === 'custom') {
+                      setCustomModalTarget('history');
+                    }
+                  }}
+                  accessibilityLabel="Filter by time span"
+                />
               </View>
-            }
-          />
-        </View>
-      )}
+
+              <View style={styles.dropdownCol}>
+                <GlassDropdown
+                  options={tagDropdownOptions}
+                  value={subjectFilter}
+                  onSelect={setSubjectFilter}
+                  accessibilityLabel="Filter by tag"
+                />
+              </View>
+            </View>
+
+            <Text style={[styles.countLabel, { color: colors.textSecondary }]}>
+              {filteredSessions.length}{' '}
+              {filteredSessions.length === 1 ? 'record' : 'records'}
+            </Text>
+
+            <FlatList
+              data={filteredSessions}
+              keyExtractor={(item) => item.id}
+              renderItem={renderHistoryItem}
+              style={[styles.historyList, cardSurface]}
+              contentContainerStyle={{ flexGrow: 1 }}
+              showsVerticalScrollIndicator={false}
+              ListEmptyComponent={
+                <View style={styles.emptyState}>
+                  <Clock size={30} color={colors.textSecondary} strokeWidth={1.6} />
+                  <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
+                    {sessions.length === 0
+                      ? 'No study sessions yet'
+                      : 'No matching sessions'}
+                  </Text>
+                  <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+                    {sessions.length === 0
+                      ? 'Start a focus session to record your study history.'
+                      : 'Try adjusting your date, tag, or search filters.'}
+                  </Text>
+                  {sessions.length > 0 ? (
+                    <Pressable
+                      onPress={() => {
+                        setDateFilter('all');
+                        setSubjectFilter('all');
+                        setSearchQuery('');
+                      }}
+                      style={[styles.clearFiltersBtn, { backgroundColor: colors.accent }]}
+                    >
+                      <Text style={[styles.clearFiltersText, { color: colors.accentText }]}>
+                        Clear filters
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              }
+            />
+          </View>
+        </Animated.View>
+      </View>
 
       <DateRangeModal
-        visible={customModalOpen}
-        startMs={customRange.startMs}
-        endMs={customRange.endMs}
-        onApply={(s, e) => setCustomRange({ startMs: s, endMs: e })}
-        onClose={() => setCustomModalOpen(false)}
+        visible={customModalTarget !== null}
+        startMs={
+          customModalTarget === 'history'
+            ? historyCustomRange.startMs
+            : customRange.startMs
+        }
+        endMs={
+          customModalTarget === 'history' ? historyCustomRange.endMs : customRange.endMs
+        }
+        onApply={(s, e) => {
+          if (customModalTarget === 'history') {
+            setHistoryCustomRange({ startMs: s, endMs: e });
+          } else {
+            setCustomRange({ startMs: s, endMs: e });
+          }
+        }}
+        onClose={() => setCustomModalTarget(null)}
       />
 
       {/* Glass Subject Analytics Sheet */}
@@ -1126,7 +1140,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginHorizontal: 20,
     borderBottomWidth: 1,
-    marginBottom: 16,
+    marginBottom: 14,
     position: 'relative',
   },
   textTabBtn: {
@@ -1144,53 +1158,32 @@ const styles = StyleSheet.create({
     height: 2.5,
     borderRadius: 1.25,
   },
+  swipeHost: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  pagerTrack: {
+    flex: 1,
+    flexDirection: 'row',
+  },
   scrollContent: {
     paddingHorizontal: 20,
   },
-  timeframeRow: {
+  dropdownRow: {
     flexDirection: 'row',
-    gap: 8,
-    paddingBottom: 18,
+    gap: 10,
+    marginBottom: 16,
   },
-  tfPill: {
-    minHeight: 40,
-    paddingHorizontal: 15,
-    borderRadius: 20,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tfText: {
-    fontSize: 13,
+  dropdownCol: {
+    flex: 1,
   },
   section: {
     marginBottom: 22,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-    gap: 8,
   },
   sectionTitle: {
     fontSize: 16,
     fontFamily: 'Inter_600SemiBold',
     marginBottom: 12,
-  },
-  chartTypeRow: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  chartTypeBtn: {
-    minHeight: 32,
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chartTypeText: {
-    fontSize: 12,
   },
   grid: {
     flexDirection: 'row',
@@ -1238,6 +1231,10 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     elevation: 4,
   },
+  chartCard: {
+    paddingHorizontal: 4,
+    paddingVertical: 14,
+  },
   cardHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1273,8 +1270,9 @@ const styles = StyleSheet.create({
   summaryStrip: {
     flexDirection: 'row',
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 16,
-    marginTop: 12,
+    paddingTop: 14,
+    marginTop: 10,
+    marginHorizontal: 14,
   },
   summaryCol: {
     flex: 1,
@@ -1362,50 +1360,9 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_400Regular',
     paddingVertical: 10,
   },
-  dateFilterRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
-  },
-  dateFilterTab: {
-    flex: 1,
-    minHeight: 44,
-    paddingHorizontal: 8,
-    borderRadius: 22,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tagScroll: {
-    flexGrow: 0,
-    marginBottom: 8,
-  },
-  tagScrollContent: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-  },
-  filterTab: {
-    minHeight: 40,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  chipDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  filterTabText: {
-    fontSize: 13,
-  },
   countLabel: {
     fontSize: 12,
     fontFamily: 'Inter_500Medium',
-    marginTop: 4,
     marginBottom: 8,
   },
   historyList: {
@@ -1441,15 +1398,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: 'Inter_600SemiBold',
     flex: 1,
-  },
-  statusChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  statusLabel: {
-    fontSize: 11,
-    fontFamily: 'Inter_700Bold',
   },
   sessionBottom: {
     flexDirection: 'row',

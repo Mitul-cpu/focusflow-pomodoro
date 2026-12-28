@@ -13,10 +13,10 @@ interface ToggleButtonProps {
 
 /**
  * Pill toggle switch with:
- * - Check icon inside thumb when ON
- * - Liquid squish scaleX/scaleY animation on switch
- * - Clear disabled state
- * - Respects reduce-motion
+ * - Springy thumb squish (scaleX/scaleY) on both ON and OFF
+ * - Smooth animated track color fade
+ * - Pop/fade/scale check mark animation inside the thumb
+ * - Clear disabled state and reduce-motion support
  */
 export function ToggleButton({
   value,
@@ -26,44 +26,64 @@ export function ToggleButton({
 }: ToggleButtonProps) {
   const { colors } = useTheme();
   const reduceMotion = useReduceMotion();
+
   const slideAnim = useRef(new Animated.Value(value ? 1 : 0)).current;
+  const colorAnim = useRef(new Animated.Value(value ? 1 : 0)).current;
+  const checkAnim = useRef(new Animated.Value(value ? 1 : 0)).current;
   const squishAnim = useRef(new Animated.Value(0)).current;
   const isFirstRender = useRef(true);
 
   useEffect(() => {
+    const toVal = value ? 1 : 0;
     if (isFirstRender.current) {
       isFirstRender.current = false;
-      slideAnim.setValue(value ? 1 : 0);
+      slideAnim.setValue(toVal);
+      colorAnim.setValue(toVal);
+      checkAnim.setValue(toVal);
       return;
     }
     if (reduceMotion) {
-      slideAnim.setValue(value ? 1 : 0);
+      slideAnim.setValue(toVal);
+      colorAnim.setValue(toVal);
+      checkAnim.setValue(toVal);
       squishAnim.setValue(0);
       return;
     }
+
     squishAnim.setValue(0);
     Animated.parallel([
       Animated.spring(slideAnim, {
-        toValue: value ? 1 : 0,
-        tension: 280,
-        friction: 22,
+        toValue: toVal,
+        tension: 290,
+        friction: 21,
+        useNativeDriver: true,
+      }),
+      Animated.timing(colorAnim, {
+        toValue: toVal,
+        duration: 210,
+        useNativeDriver: false,
+      }),
+      Animated.spring(checkAnim, {
+        toValue: toVal,
+        tension: 320,
+        friction: 18,
         useNativeDriver: true,
       }),
       Animated.sequence([
         Animated.timing(squishAnim, {
           toValue: 1,
-          duration: 95,
+          duration: 90,
           useNativeDriver: true,
         }),
         Animated.spring(squishAnim, {
           toValue: 0,
-          tension: 260,
-          friction: 16,
+          tension: 250,
+          friction: 14,
           useNativeDriver: true,
         }),
       ]),
     ]).start();
-  }, [value, slideAnim, squishAnim, reduceMotion]);
+  }, [value, slideAnim, colorAnim, checkAnim, squishAnim, reduceMotion]);
 
   const translateX = slideAnim.interpolate({
     inputRange: [0, 1],
@@ -71,22 +91,39 @@ export function ToggleButton({
   });
   const scaleX = squishAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 1.32],
+    outputRange: [1, 1.34],
   });
   const scaleY = squishAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 0.84],
+    outputRange: [1, 0.82],
   });
 
-  const trackBg = disabled
-    ? colors.isDark
-      ? 'rgba(255,255,255,0.08)'
-      : 'rgba(20,25,31,0.08)'
-    : value
-    ? colors.accent
-    : colors.isDark
+  const checkScale = checkAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.35, 1],
+  });
+  const checkRotate = checkAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['-35deg', '0deg'],
+  });
+
+  const offTrack = colors.isDark
     ? 'rgba(255,255,255,0.16)'
     : 'rgba(20,25,31,0.16)';
+  const disabledTrack = colors.isDark
+    ? 'rgba(255,255,255,0.08)'
+    : 'rgba(20,25,31,0.08)';
+
+  const animatedTrackBg = colorAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [offTrack, colors.accent],
+  });
+
+  const checkColor = disabled
+    ? '#8A919B'
+    : colors.accentText === '#11151A'
+    ? '#11151A'
+    : colors.accent;
 
   return (
     <Pressable
@@ -100,29 +137,30 @@ export function ToggleButton({
         { opacity: disabled ? 0.45 : pressed ? 0.84 : 1 },
       ]}
     >
-      <View style={[styles.track, { backgroundColor: trackBg }]}>
+      <View style={styles.trackWrap}>
+        <Animated.View
+          style={[
+            styles.track,
+            { backgroundColor: disabled ? disabledTrack : animatedTrackBg },
+          ]}
+        />
         <Animated.View
           style={[
             styles.thumb,
             {
-              backgroundColor: disabled ? '#DCE0E5' : colors.accent === '#FFFFFF' ? '#FFFFFF' : '#FFFFFF',
+              backgroundColor: disabled ? '#DCE0E5' : '#FFFFFF',
               transform: [{ translateX }, { scaleX }, { scaleY }],
             },
           ]}
         >
-          {value ? (
-            <Check
-              size={13}
-              strokeWidth={3}
-              color={
-                disabled
-                  ? '#8A919B'
-                  : colors.accentText === '#11151A'
-                  ? '#11151A'
-                  : colors.accent
-              }
-            />
-          ) : null}
+          <Animated.View
+            style={{
+              opacity: checkAnim,
+              transform: [{ scale: checkScale }, { rotate: checkRotate }],
+            }}
+          >
+            <Check size={13} strokeWidth={3} color={checkColor} />
+          </Animated.View>
         </Animated.View>
       </View>
     </Pressable>
@@ -136,14 +174,23 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
-  track: {
+  trackWrap: {
     width: 50,
     height: 30,
-    borderRadius: 15,
-    padding: 3,
     justifyContent: 'center',
+    position: 'relative',
+  },
+  track: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    borderRadius: 15,
   },
   thumb: {
+    position: 'absolute',
+    left: 3,
     width: 24,
     height: 24,
     borderRadius: 12,

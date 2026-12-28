@@ -50,7 +50,7 @@ import {
   computeWeeklyAnalytics,
   computeYearlyAnalytics,
 } from '@/utils/analytics';
-import { formatDuration } from '@/utils/date';
+import { formatDuration, formatMinutesHHMM } from '@/utils/date';
 
 type SettingsSection =
   | 'menu'
@@ -85,19 +85,21 @@ function HoldRepeatButton({
   style,
 }: {
   disabled: boolean;
-  onStep: () => void;
+  onStep: () => boolean | void;
   accessibilityLabel: string;
   children: React.ReactNode;
   style: object;
 }) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepCountRef = useRef(0);
+  const activeRef = useRef(false);
   const onStepRef = useRef(onStep);
   onStepRef.current = onStep;
   const disabledRef = useRef(disabled);
   disabledRef.current = disabled;
 
   const stopRepeat = () => {
+    activeRef.current = false;
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -105,26 +107,34 @@ function HoldRepeatButton({
     stepCountRef.current = 0;
   };
 
+  useEffect(() => {
+    if (disabled) stopRepeat();
+  }, [disabled]);
+
   useEffect(() => stopRepeat, []);
 
   const fireStep = () => {
-    if (disabledRef.current) {
+    if (!activeRef.current || disabledRef.current) {
       stopRepeat();
       return;
     }
-    onStepRef.current();
+    const canContinue = onStepRef.current();
     if (Platform.OS !== 'web') {
       Haptics.selectionAsync().catch(() => {});
+    }
+    if (canContinue === false) {
+      stopRepeat();
+      return;
     }
     stepCountRef.current += 1;
     const nextDelay =
       stepCountRef.current === 1
-        ? 400
+        ? 380
         : stepCountRef.current < 5
-        ? 140
+        ? 135
         : stepCountRef.current < 10
         ? 85
-        : 50;
+        : 55;
     timerRef.current = setTimeout(fireStep, nextDelay);
   };
 
@@ -133,9 +143,11 @@ function HoldRepeatButton({
       disabled={disabled}
       onPressIn={() => {
         stopRepeat();
+        activeRef.current = true;
         fireStep();
       }}
       onPressOut={stopRepeat}
+      onResponderTerminate={stopRepeat}
       accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [
         style,
@@ -182,6 +194,30 @@ export default function SettingsScreen() {
 
   // Direction tracker for RollingNumber animation
   const [stepDir, setStepDir] = useState<1 | -1>(1);
+
+  // Mutable ref prevents stale closures during rapid hold-to-repeat stepping
+  const timerValsRef = useRef({
+    focus: settings.focusDurationMinutes,
+    shortBreak: settings.shortBreakMinutes,
+    longBreak: settings.longBreakMinutes,
+    interval: settings.longBreakInterval,
+    dailyGoal: todayGoal.targetSeconds,
+  });
+  useEffect(() => {
+    timerValsRef.current = {
+      focus: settings.focusDurationMinutes,
+      shortBreak: settings.shortBreakMinutes,
+      longBreak: settings.longBreakMinutes,
+      interval: settings.longBreakInterval,
+      dailyGoal: todayGoal.targetSeconds,
+    };
+  }, [
+    settings.focusDurationMinutes,
+    settings.shortBreakMinutes,
+    settings.longBreakMinutes,
+    settings.longBreakInterval,
+    todayGoal.targetSeconds,
+  ]);
 
   // Compute total focused seconds per tag for the Study tags list
   const totalSecondsByTag = useMemo(() => {
@@ -364,8 +400,8 @@ export default function SettingsScreen() {
   }: {
     label: string;
     valueLabel: string;
-    onDecrement: () => void;
-    onIncrement: () => void;
+    onDecrement: () => boolean | void;
+    onIncrement: () => boolean | void;
     canDecrement: boolean;
     canIncrement: boolean;
     last?: boolean;
@@ -385,7 +421,7 @@ export default function SettingsScreen() {
           disabled={!canDecrement}
           onStep={() => {
             setStepDir(-1);
-            onDecrement();
+            return onDecrement();
           }}
           accessibilityLabel={`Decrease ${label}`}
           style={{ ...styles.stepBtn, backgroundColor: colors.elevatedCard }}
@@ -405,7 +441,7 @@ export default function SettingsScreen() {
           disabled={!canIncrement}
           onStep={() => {
             setStepDir(1);
-            onIncrement();
+            return onIncrement();
           }}
           accessibilityLabel={`Increase ${label}`}
           style={{ ...styles.stepBtn, backgroundColor: colors.elevatedCard }}
@@ -548,7 +584,7 @@ export default function SettingsScreen() {
                 icon={<Timer size={19} strokeWidth={1.8} color={colors.success} />}
                 tint={colors.successSoft}
                 label="Timer"
-                subtitle={`${settings.focusDurationMinutes}m focus · ${settings.shortBreakMinutes}m break`}
+                subtitle={`${formatMinutesHHMM(settings.focusDurationMinutes)} focus · ${formatMinutesHHMM(settings.shortBreakMinutes)} break`}
                 onPress={() => setSection('timer')}
               />
               <MenuRow
@@ -680,67 +716,91 @@ export default function SettingsScreen() {
           <View style={[styles.card, cardSurface]}>
             <StepperRow
               label="Focus duration"
-              valueLabel={`${settings.focusDurationMinutes}m`}
+              valueLabel={formatMinutesHHMM(settings.focusDurationMinutes)}
               canDecrement={settings.focusDurationMinutes > 5}
               canIncrement={settings.focusDurationMinutes < 120}
-              onDecrement={() =>
-                updateAppSettings({
-                  focusDurationMinutes: Math.max(5, settings.focusDurationMinutes - 5),
-                })
-              }
-              onIncrement={() =>
-                updateAppSettings({
-                  focusDurationMinutes: Math.min(120, settings.focusDurationMinutes + 5),
-                })
-              }
+              onDecrement={() => {
+                const cur = timerValsRef.current.focus;
+                const next = Math.max(5, cur - 5);
+                if (next === cur) return false;
+                timerValsRef.current.focus = next;
+                void updateAppSettings({ focusDurationMinutes: next });
+                return next > 5;
+              }}
+              onIncrement={() => {
+                const cur = timerValsRef.current.focus;
+                const next = Math.min(120, cur + 5);
+                if (next === cur) return false;
+                timerValsRef.current.focus = next;
+                void updateAppSettings({ focusDurationMinutes: next });
+                return next < 120;
+              }}
             />
             <StepperRow
               label="Short break"
-              valueLabel={`${settings.shortBreakMinutes}m`}
+              valueLabel={formatMinutesHHMM(settings.shortBreakMinutes)}
               canDecrement={settings.shortBreakMinutes > 1}
               canIncrement={settings.shortBreakMinutes < 30}
-              onDecrement={() =>
-                updateAppSettings({
-                  shortBreakMinutes: Math.max(1, settings.shortBreakMinutes - 1),
-                })
-              }
-              onIncrement={() =>
-                updateAppSettings({
-                  shortBreakMinutes: Math.min(30, settings.shortBreakMinutes + 1),
-                })
-              }
+              onDecrement={() => {
+                const cur = timerValsRef.current.shortBreak;
+                const next = Math.max(1, cur - 1);
+                if (next === cur) return false;
+                timerValsRef.current.shortBreak = next;
+                void updateAppSettings({ shortBreakMinutes: next });
+                return next > 1;
+              }}
+              onIncrement={() => {
+                const cur = timerValsRef.current.shortBreak;
+                const next = Math.min(30, cur + 1);
+                if (next === cur) return false;
+                timerValsRef.current.shortBreak = next;
+                void updateAppSettings({ shortBreakMinutes: next });
+                return next < 30;
+              }}
             />
             <StepperRow
               label="Long break"
-              valueLabel={`${settings.longBreakMinutes}m`}
+              valueLabel={formatMinutesHHMM(settings.longBreakMinutes)}
               canDecrement={settings.longBreakMinutes > 5}
               canIncrement={settings.longBreakMinutes < 60}
-              onDecrement={() =>
-                updateAppSettings({
-                  longBreakMinutes: Math.max(5, settings.longBreakMinutes - 5),
-                })
-              }
-              onIncrement={() =>
-                updateAppSettings({
-                  longBreakMinutes: Math.min(60, settings.longBreakMinutes + 5),
-                })
-              }
+              onDecrement={() => {
+                const cur = timerValsRef.current.longBreak;
+                const next = Math.max(5, cur - 5);
+                if (next === cur) return false;
+                timerValsRef.current.longBreak = next;
+                void updateAppSettings({ longBreakMinutes: next });
+                return next > 5;
+              }}
+              onIncrement={() => {
+                const cur = timerValsRef.current.longBreak;
+                const next = Math.min(60, cur + 5);
+                if (next === cur) return false;
+                timerValsRef.current.longBreak = next;
+                void updateAppSettings({ longBreakMinutes: next });
+                return next < 60;
+              }}
             />
             <StepperRow
               label="Long break interval"
               valueLabel={`${settings.longBreakInterval}x`}
               canDecrement={settings.longBreakInterval > 2}
               canIncrement={settings.longBreakInterval < 8}
-              onDecrement={() =>
-                updateAppSettings({
-                  longBreakInterval: Math.max(2, settings.longBreakInterval - 1),
-                })
-              }
-              onIncrement={() =>
-                updateAppSettings({
-                  longBreakInterval: Math.min(8, settings.longBreakInterval + 1),
-                })
-              }
+              onDecrement={() => {
+                const cur = timerValsRef.current.interval;
+                const next = Math.max(2, cur - 1);
+                if (next === cur) return false;
+                timerValsRef.current.interval = next;
+                void updateAppSettings({ longBreakInterval: next });
+                return next > 2;
+              }}
+              onIncrement={() => {
+                const cur = timerValsRef.current.interval;
+                const next = Math.min(8, cur + 1);
+                if (next === cur) return false;
+                timerValsRef.current.interval = next;
+                void updateAppSettings({ longBreakInterval: next });
+                return next < 8;
+              }}
             />
             <ToggleRow
               label="Auto-start breaks"
@@ -804,7 +864,7 @@ export default function SettingsScreen() {
               </Pressable>
 
               <Text style={[styles.swipeHint, { color: colors.textMuted }]}>
-                Tap a tag to edit · Swipe left to delete
+                Tap a tag to edit
               </Text>
 
               <View style={[styles.card, cardSurface]}>
@@ -944,12 +1004,22 @@ export default function SettingsScreen() {
               valueLabel={formatDuration(todayGoal.targetSeconds)}
               canDecrement={todayGoal.targetSeconds > 1800}
               canIncrement={todayGoal.targetSeconds < 12 * 3600}
-              onDecrement={() =>
-                updateTodayGoal(Math.max(1800, todayGoal.targetSeconds - 1800))
-              }
-              onIncrement={() =>
-                updateTodayGoal(Math.min(12 * 3600, todayGoal.targetSeconds + 1800))
-              }
+              onDecrement={() => {
+                const cur = timerValsRef.current.dailyGoal;
+                const next = Math.max(1800, cur - 1800);
+                if (next === cur) return false;
+                timerValsRef.current.dailyGoal = next;
+                void updateTodayGoal(next);
+                return next > 1800;
+              }}
+              onIncrement={() => {
+                const cur = timerValsRef.current.dailyGoal;
+                const next = Math.min(12 * 3600, cur + 1800);
+                if (next === cur) return false;
+                timerValsRef.current.dailyGoal = next;
+                void updateTodayGoal(next);
+                return next < 12 * 3600;
+              }}
             />
 
             <Pressable
@@ -1289,7 +1359,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stepValWrap: {
-    minWidth: 50,
+    minWidth: 58,
     alignItems: 'center',
     justifyContent: 'center',
   },

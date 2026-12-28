@@ -26,12 +26,20 @@ export function SwipeableTagRow({
   const { colors } = useTheme();
   const reduceMotion = useReduceMotion();
   const translateX = useRef(new Animated.Value(0)).current;
+
   const onDeleteRef = useRef(onSwipeDelete);
   onDeleteRef.current = onSwipeDelete;
   const subjectRef = useRef(subject);
   subjectRef.current = subject;
   const reduceRef = useRef(reduceMotion);
   reduceRef.current = reduceMotion;
+
+  // Red delete layer strictly stays opacity 0 at rest and only fades in during active swipe left
+  const backdropOpacity = translateX.interpolate({
+    inputRange: [-18, -2, 0],
+    outputRange: [1, 0, 0],
+    extrapolate: 'clamp',
+  });
 
   const pan = useRef(
     PanResponder.create({
@@ -77,24 +85,35 @@ export function SwipeableTagRow({
     <View
       style={[
         styles.wrapper,
+        { backgroundColor: colors.cardSolid },
         !isLast && {
           borderBottomWidth: StyleSheet.hairlineWidth,
           borderBottomColor: colors.divider,
         },
       ]}
     >
-      {/* Revealed red delete backdrop on swipe left */}
-      <View style={[styles.deleteBackdrop, { backgroundColor: colors.danger }]}>
+      {/* Hidden at rest; revealed ONLY while swiping left */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.deleteBackdrop,
+          {
+            backgroundColor: colors.danger,
+            opacity: backdropOpacity,
+          },
+        ]}
+      >
         <Trash2 size={18} strokeWidth={2} color="#FFFFFF" />
         <Text style={styles.deleteText}>Delete</Text>
-      </View>
+      </Animated.View>
 
+      {/* Solid foreground row prevents ANY bleed-through in both light & dark themes */}
       <Animated.View
         {...pan.panHandlers}
         style={[
           styles.foreground,
           {
-            backgroundColor: colors.card,
+            backgroundColor: colors.cardSolid,
             transform: [{ translateX }],
           },
         ]}
